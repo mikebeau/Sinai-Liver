@@ -22,12 +22,22 @@ Everything renders on the server on demand; there is no client-side data
 fetching and no API layer for the app itself (the one `/api/dev/seed` route is a
 local-only convenience, disabled in production).
 
+## Access gate (`src/proxy.ts`)
+
+When `SITE_PASSWORD` is set, `src/proxy.ts` (Next 16's proxy convention, formerly
+`middleware`) gates **every** route: without a valid `lm_site` cookie it redirects
+to `/gate`, where the shared team password is entered. The cookie token is
+`sha256("liver-site:" + SITE_PASSWORD)`, computed identically in the proxy (Web
+Crypto, edge) and in `auth.ts` (`node:crypto`, in the `enterSite` action) — keep
+those in sync. When `SITE_PASSWORD` is unset (local/demo), the gate is off. This
+is what keeps the deployed site off the public internet.
+
 ## Two identities, cookie-based (`src/lib/auth.ts`)
 
-There are no real accounts. Auth is two signed-ish cookies:
+Behind the site gate there are no real accounts. Identity is two cookies:
 
 - **Monitor session** (`lm_monitor`) — set when someone types their name.
-  Holds `{ id, name }`. No password by design.
+  Holds `{ id, name }`. No per-person password by design.
 - **Admin** (`lm_admin`) — set after the coordinator enters `ADMIN_PASSWORD`
   (default `changeme`). Holds a SHA-256 token compared on each request.
 

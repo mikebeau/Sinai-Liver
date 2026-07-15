@@ -5,9 +5,11 @@ import { redirect } from "next/navigation";
 import { getRepo } from "./db";
 import {
   checkAdminPassword,
+  checkSitePassword,
   clearMonitorSession,
   getMonitorSession,
   grantAdmin,
+  grantSite,
   isAdmin,
   revokeAdmin,
   setMonitorSession,
@@ -19,6 +21,23 @@ import type { Preference, SwapRole } from "./types";
 
 async function requireAdmin() {
   if (!(await isAdmin())) throw new Error("Not authorized");
+}
+
+// ---- Site access gate -------------------------------------------------
+
+function safeNext(next: string): string {
+  // Only allow same-site relative paths, to avoid open redirects.
+  return next.startsWith("/") && !next.startsWith("//") ? next : "/";
+}
+
+export async function enterSite(formData: FormData) {
+  const password = String(formData.get("password") ?? "");
+  const next = safeNext(String(formData.get("next") ?? "/"));
+  if (!checkSitePassword(password)) {
+    redirect(`/gate?error=1&next=${encodeURIComponent(next)}`);
+  }
+  await grantSite();
+  redirect(next);
 }
 
 // ---- Monitor sign-in --------------------------------------------------

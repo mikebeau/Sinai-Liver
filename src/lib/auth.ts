@@ -10,6 +10,7 @@ import { createHash } from "node:crypto";
 
 const MONITOR_COOKIE = "lm_monitor";
 const ADMIN_COOKIE = "lm_admin";
+const SITE_COOKIE = "lm_site";
 
 export interface MonitorSession {
   id: string;
@@ -80,4 +81,31 @@ export async function revokeAdmin(): Promise<void> {
 /** True when the admin password is still the insecure default. */
 export function adminPasswordIsDefault(): boolean {
   return !process.env.ADMIN_PASSWORD;
+}
+
+// ---- Site-wide access gate -------------------------------------------
+// When SITE_PASSWORD is set, the whole site sits behind one shared password so
+// nothing is publicly visible. When it's unset (local/demo) there is no gate.
+// The cookie token and the middleware check both derive from this same hash, so
+// keep the `liver-site:` prefix in sync with src/middleware.ts.
+
+export function sitePasswordConfigured(): boolean {
+  return Boolean(process.env.SITE_PASSWORD);
+}
+
+export function siteToken(): string {
+  return hash(`liver-site:${process.env.SITE_PASSWORD ?? ""}`);
+}
+
+export function checkSitePassword(password: string): boolean {
+  return sitePasswordConfigured() && password === process.env.SITE_PASSWORD;
+}
+
+export async function grantSite(): Promise<void> {
+  (await cookies()).set(SITE_COOKIE, siteToken(), {
+    httpOnly: true,
+    sameSite: "lax",
+    path: "/",
+    maxAge: 60 * 60 * 24 * 30,
+  });
 }

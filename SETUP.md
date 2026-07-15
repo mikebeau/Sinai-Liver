@@ -41,11 +41,20 @@ Supabase gives you a free hosted Postgres database.
 3. In the left sidebar open **SQL Editor** → **New query**. Paste the entire
    contents of [`supabase/schema.sql`](./supabase/schema.sql) and click **Run**.
    You should see "Success. No rows returned." This creates all the tables.
-4. Get your keys: **Project Settings** (gear icon) → **API keys**.
-   - Copy the **Project URL** → this is `NEXT_PUBLIC_SUPABASE_URL`.
-   - Reveal and copy the **`service_role`** key → this is
-     `SUPABASE_SERVICE_ROLE_KEY`. **Keep this secret** — it has full database
-     access and is only ever used on the server.
+4. Get your URL and key:
+   - **Project URL** → click the **Connect** button (top of the dashboard), or
+     **Settings → Data API**. It looks like `https://YOURPROJECT.supabase.co`.
+     This is `NEXT_PUBLIC_SUPABASE_URL`.
+   - **Secret key** → **Settings → API Keys** → *Publishable and secret API
+     keys* tab → under **Secret keys**, reveal (👁) and copy the `sb_secret_...`
+     value. This is `SUPABASE_SERVICE_ROLE_KEY`. Use the **Secret** key, not the
+     Publishable one, and not a legacy key. **Keep it secret** — it has full
+     database access and is only ever used on the server.
+
+   > Supabase recently changed this screen. The new **Secret key**
+   > (`sb_secret_...`) is the replacement for the old `service_role` key and
+   > works exactly the same for this app. If you only see legacy `anon` /
+   > `service_role` keys, the `service_role` one works too.
 
 ### Connect it locally (optional test)
 
@@ -54,12 +63,18 @@ fill in:
 
 ```bash
 NEXT_PUBLIC_SUPABASE_URL=https://YOURPROJECT.supabase.co
-SUPABASE_SERVICE_ROLE_KEY=your-service-role-key
-ADMIN_PASSWORD=pick-a-strong-password
+SUPABASE_SERVICE_ROLE_KEY=sb_secret_...
+SITE_PASSWORD=one-password-the-whole-team-shares
+ADMIN_PASSWORD=a-different-password-just-for-the-coordinator
 ```
 
 Restart `npm run dev`. The amber "Demo mode" banner disappears — you're now
 reading and writing real data. Anything you enter persists.
+
+**`SITE_PASSWORD`** puts the whole site behind one shared password so nothing is
+public — everyone on the team enters it once to reach the app. Leave it blank
+locally if you want the site open while developing; **set it before deploying.**
+`ADMIN_PASSWORD` is separate and only the coordinator needs it.
 
 ---
 
@@ -77,9 +92,10 @@ Vercel hosts the Next.js app for free and gives you a shareable URL.
    ```
 2. Go to <https://vercel.com>, sign up with GitHub, and click **Add New… →
    Project**. Import the `liver-scheduler` repo.
-3. Before deploying, expand **Environment Variables** and add the same three:
+3. Before deploying, expand **Environment Variables** and add all four:
    - `NEXT_PUBLIC_SUPABASE_URL`
    - `SUPABASE_SERVICE_ROLE_KEY`
+   - `SITE_PASSWORD` — the shared team password (so the deployed site isn't public)
    - `ADMIN_PASSWORD`
 4. Click **Deploy**. In ~1 minute you'll get a URL like
    `https://liver-scheduler.vercel.app`.
@@ -102,8 +118,13 @@ Share that URL with the team. Done.
 
 ## Notes
 
-- The app talks to the database only from the server using the service-role
-  key, so Row Level Security isn't required. If you later add browser-side
-  database access, enable RLS in Supabase.
-- Sign-in is name-only by design (no passwords for monitors). Names are matched
-  case-insensitively, so "jane doe" and "Jane Doe" are the same person.
+- **Access:** when `SITE_PASSWORD` is set, the entire site is gated by that one
+  shared password — visitors enter it once, then use the app normally. This is
+  what keeps the schedule and availability off the public internet. Share it
+  with your team the same way you'd share a Wi-Fi password.
+- The app talks to the database only from the server using the secret key, so
+  Row Level Security isn't required. If you later add browser-side database
+  access, enable RLS in Supabase.
+- After the site gate, sign-in is name-only by design (no per-person passwords).
+  Names are matched case-insensitively, so "jane doe" and "Jane Doe" are the
+  same person.
