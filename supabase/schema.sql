@@ -4,47 +4,53 @@
 
 create extension if not exists "pgcrypto";
 
--- People. Identity is just a name (case-insensitive uniqueness enforced below).
-create table if not exists monitors (
-  id   uuid primary key default gen_random_uuid(),
-  name text not null
+-- People on the rota — monitors, perfusionists, or both. Identity is just a
+-- name (case-insensitive uniqueness enforced below). `roles` says which shifts
+-- they can be scheduled for; `active` is the standing on/off switch the
+-- coordinator flips when someone joins or leaves.
+create table if not exists people (
+  id     uuid primary key default gen_random_uuid(),
+  name   text not null,
+  roles  text[] not null default '{monitor}',
+  active boolean not null default true
 );
-create unique index if not exists monitors_name_lower_idx on monitors (lower(name));
+create unique index if not exists people_name_lower_idx on people (lower(name));
 
 -- Holiday dates. A date present here uses the weekend (2-shift) schedule.
 create table if not exists holidays (
   date date primary key
 );
 
--- Stated availability. One row per cell a monitor actively marked. Missing row
--- means "unavailable".
+-- Stated availability. One row per cell someone actively marked. Missing row
+-- means "unavailable". The shift key implies which role the slot belongs to.
 create table if not exists availability (
   id         uuid primary key default gen_random_uuid(),
-  monitor_id uuid not null references monitors(id) on delete cascade,
+  person_id  uuid not null references people(id) on delete cascade,
   month      text not null,               -- 'YYYY-MM'
   date       date not null,
   shift_key  text not null,
   preference text not null check (preference in ('want','flexible')),
-  unique (monitor_id, date, shift_key)
+  unique (person_id, date, shift_key)
 );
 create index if not exists availability_month_idx on availability (month);
 
--- Per-monitor monthly cap on shifts.
-create table if not exists monitor_months (
-  monitor_id uuid not null references monitors(id) on delete cascade,
+-- Per-person monthly cap on shifts.
+create table if not exists person_months (
+  person_id  uuid not null references people(id) on delete cascade,
   month      text not null,
   max_shifts int  not null default 0,
-  primary key (monitor_id, month)
+  primary key (person_id, month)
 );
 
--- The master schedule: one row per shift slot that has been assigned.
+-- The master schedule: one row per shift slot that has been assigned. Covers
+-- both roles — monitor slots use the wd_*/we_* keys, perfusionists pf_*.
 create table if not exists assignments (
   id         uuid primary key default gen_random_uuid(),
   month      text not null,
   date       date not null,
   shift_key  text not null,
-  primary_id uuid references monitors(id) on delete set null,
-  backup_id  uuid references monitors(id) on delete set null,
+  primary_id uuid references people(id) on delete set null,
+  backup_id  uuid references people(id) on delete set null,
   unique (month, date, shift_key)
 );
 create index if not exists assignments_month_idx on assignments (month);
@@ -62,8 +68,8 @@ create table if not exists swaps (
   month         text not null,
   assignment_id uuid not null references assignments(id) on delete cascade,
   role          text not null check (role in ('primary','backup')),
-  from_id       uuid not null references monitors(id) on delete cascade,
-  to_id         uuid references monitors(id) on delete set null,
+  from_id       uuid not null references people(id) on delete cascade,
+  to_id         uuid references people(id) on delete set null,
   status        text not null default 'open' check (status in ('open','accepted','cancelled')),
   note          text not null default '',
   created_at    timestamptz not null default now()

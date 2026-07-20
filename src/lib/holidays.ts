@@ -55,6 +55,16 @@ export function mergedHolidays(
 ): { set: Set<DateStr>; names: Map<DateStr, string> } {
   const names = federalHolidaysForMonth(month);
   const set = new Set<DateStr>(names.keys());
+  // Shift shapes depend on whether the *previous* day was a holiday, so the set
+  // has to reach one day past each end of the month. The names map stays
+  // in-month — it only drives display.
+  const [y, m] = month.split("-").map(Number);
+  const dayBefore = new Date(y, m - 1, 0); // day 0 = last day of previous month
+  const dayAfter = new Date(y, m, 1); // first day of next month
+  for (const d of [dayBefore, dayAfter]) {
+    const iso = toDateStr(d.getFullYear(), d.getMonth() + 1, d.getDate());
+    if (federalHolidaysForYear(d.getFullYear()).has(iso)) set.add(iso);
+  }
   for (const d of stored) set.add(d);
   return { set, names };
 }

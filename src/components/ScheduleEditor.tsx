@@ -3,6 +3,8 @@
 import { useMemo, useState } from "react";
 import { assignSlot } from "@/lib/actions";
 import { isWeekend } from "@/lib/dates";
+import { roleOfShift } from "@/lib/shifts";
+import { ROLE_LABELS, type Role } from "@/lib/types";
 import { MonthCalendar } from "@/components/MonthCalendar";
 
 export interface EditorRow {
@@ -20,46 +22,62 @@ export interface EditorRow {
   prefs: Record<string, "want" | "flexible">;
 }
 
-interface MonitorLite {
+export interface PersonLite {
   id: string;
   name: string;
+  roles: Role[];
+  active: boolean;
 }
 
-function optionOrder(row: EditorRow, monitors: MonitorLite[]): MonitorLite[] {
+/**
+ * Who can go in this slot: people who hold the slot's role, sorted by how much
+ * they want it. Someone marked inactive is only offered if they're already on
+ * the shift, so an existing assignment never silently disappears from its own
+ * dropdown.
+ */
+function optionOrder(row: EditorRow, people: PersonLite[]): PersonLite[] {
+  const role = roleOfShift(row.shiftKey);
   const rank = (id: string) => {
     const p = row.prefs[id];
     if (p === "want") return 0;
     if (p === "flexible") return 1;
     return 2;
   };
-  return [...monitors].sort((a, b) => {
-    const ra = rank(a.id);
-    const rb = rank(b.id);
-    if (ra !== rb) return ra - rb;
-    return a.name.localeCompare(b.name);
-  });
+  return people
+    .filter(
+      (p) =>
+        p.roles.includes(role) &&
+        (p.active || p.id === row.primaryId || p.id === row.backupId),
+    )
+    .sort((a, b) => {
+      const ra = rank(a.id);
+      const rb = rank(b.id);
+      if (ra !== rb) return ra - rb;
+      return a.name.localeCompare(b.name);
+    });
 }
 
-function labelFor(row: EditorRow, m: MonitorLite): string {
+function labelFor(row: EditorRow, m: PersonLite): string {
+  const suffix = !m.active ? " — inactive" : "";
   const p = row.prefs[m.id];
-  if (p === "want") return `${m.name} — wants`;
-  if (p === "flexible") return `${m.name} — flexible`;
-  return `${m.name} — not available`;
+  if (p === "want") return `${m.name} — wants${suffix}`;
+  if (p === "flexible") return `${m.name} — flexible${suffix}`;
+  return `${m.name} — not available${suffix}`;
 }
 
 export function ScheduleEditor({
   rows: initialRows,
-  monitors,
-  maxByMonitor,
+  people,
+  maxByPerson,
 }: {
   rows: EditorRow[];
-  monitors: MonitorLite[];
-  maxByMonitor: Record<string, number>;
+  people: PersonLite[];
+  maxByPerson: Record<string, number>;
 }) {
   const [rows, setRows] = useState<EditorRow[]>(initialRows);
   const [savingId, setSavingId] = useState<string | null>(null);
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
-  const nameOf = useMemo(() => new Map(monitors.map((m) => [m.id, m.name])), [monitors]);
+  const nameOf = useMemo(() => new Map(people.map((p) => [p.id, p.name])), [people]);
 
   // Live workload
   const workload = useMemo(() => {
@@ -72,7 +90,7 @@ export function ScheduleEditor({
     return { primary, backup };
   }, [rows]);
 
-  // Days where a monitor is used more than once (violates one-shift-a-day)
+  // Days where a person is used more than once (violates one-shift-a-day)
   const dayConflicts = useMemo(() => {
     const perDay = new Map<string, Map<string, number>>();
     for (const r of rows) {
@@ -82,7 +100,7 @@ export function ScheduleEditor({
       }
       perDay.set(r.date, m);
     }
-    const conflicts = new Set<string>(); // `${date}|${monitorId}`
+    const conflicts = new Set<string>(); // `${date}|${personId}`
     for (const [date, m] of perDay) {
       for (const [id, count] of m) if (count > 1) conflicts.add(`${date}|${id}`);
     }
@@ -90,18 +108,18 @@ export function ScheduleEditor({
   }, [rows]);
 
   async function change(row: EditorRow, role: "primary" | "backup", value: string) {
-    const monitorId = value === "" ? null : value;
+    const personId = value === "" ? null : value;
     const prev = rows;
     setRows((rs) =>
       rs.map((r) =>
         r.assignmentId === row.assignmentId
-          ? { ...r, [role === "primary" ? "primaryId" : "backupId"]: monitorId }
+          ? { ...r, [role === "primary" ? "primaryId" : "backupId"]: personId }
           : r,
       ),
     );
     setSavingId(row.assignmentId + role);
     try {
-      await assignSlot({ assignmentId: row.assignmentId, role, monitorId });
+      await assignSlot({ assignmentId: row.assignmentId, role, personId });
     } catch {
       setRows(prev);
       alert("Could not save that change.");
@@ -151,7 +169,7 @@ export function ScheduleEditor({
             {[...workload.primary.entries()]
               .sort((a, b) => b[1] - a[1])
               .map(([id, count]) => {
-                const max = maxByMonitor[id] ?? 0;
+                const max = maxByPerson[id] ?? 0;
                 const over = max > 0 && count > max;
                 return (
                   <span
@@ -169,10 +187,11 @@ export function ScheduleEditor({
         )}
       </div>
 
-      {/* Month overview — click a day to assign monitors */}
+      {/* Month overview — click a day to assign people */}
       <div className="card p-2 sm:p-4">
         <p className="mb-2 px-1 text-xs text-slate-500">
-          Click a day to assign monitors. Shifts with no primary are shown in red.
+          Click a day to assign people. Shifts with no primary are shown in red.
+          Perfusion shifts are shaded blue.
         </p>
         <MonthCalendar
           days={grouped}
@@ -182,6 +201,7 @@ export function ScheduleEditor({
           renderCell={(day) =>
             day.items.map((row) => {
               const open = !row.primaryId;
+              const perfusion = roleOfShift(row.shiftKey) === "perfusionist";
               return (
                 <button
                   key={row.assignmentId}
@@ -190,10 +210,16 @@ export function ScheduleEditor({
                   className={`rounded-md border px-1.5 py-1 text-left text-[11px] leading-tight transition-colors ${
                     open
                       ? "border-red-300 bg-red-50 hover:border-red-400"
-                      : "border-slate-200 bg-white hover:border-teal-300"
+                      : perfusion
+                        ? "border-sky-200 bg-sky-50 hover:border-sky-400"
+                        : "border-slate-200 bg-white hover:border-teal-300"
                   }`}
                 >
-                  <div className="font-semibold text-slate-500">{row.shiftLabel}</div>
+                  <div
+                    className={`font-semibold ${perfusion ? "text-sky-700" : "text-slate-500"}`}
+                  >
+                    {row.shiftLabel}
+                  </div>
                   <div className={open ? "font-medium text-red-600" : "text-slate-800"}>
                     {row.primaryId ? nameOf.get(row.primaryId) ?? "Unknown" : "— open —"}
                   </div>
@@ -231,7 +257,7 @@ export function ScheduleEditor({
           </div>
           <div className="space-y-2">
             {selectedGroup.items.map((row) => {
-              const opts = optionOrder(row, monitors);
+              const opts = optionOrder(row, people);
               const noPrimary = !row.primaryId;
               const primaryConflict = row.primaryId && dayConflicts.has(`${row.date}|${row.primaryId}`);
               const backupConflict = row.backupId && dayConflicts.has(`${row.date}|${row.backupId}`);
@@ -244,7 +270,14 @@ export function ScheduleEditor({
                 >
                   <div className="text-sm">
                     <div className="font-medium text-slate-700">{row.shiftLabel}</div>
-                    <div className="text-[11px] text-slate-500">{row.shiftTime}</div>
+                    <div className="text-[11px] text-slate-500">
+                      {row.shiftTime}
+                      {roleOfShift(row.shiftKey) === "perfusionist" && (
+                        <span className="ml-1 text-sky-600">
+                          {ROLE_LABELS.perfusionist}
+                        </span>
+                      )}
+                    </div>
                   </div>
                   <SlotSelect
                     role="Primary"
@@ -287,7 +320,7 @@ function SlotSelect({
 }: {
   role: string;
   value: string;
-  opts: MonitorLite[];
+  opts: PersonLite[];
   row: EditorRow;
   onChange: (v: string) => void;
   conflict?: boolean;

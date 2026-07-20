@@ -72,6 +72,16 @@ export default async function AdminHome({
           body="See who wants or is flexible for each shift, and adjust monthly maximums."
         />
         <AdminCard
+          href="/admin/people"
+          title="People"
+          body="Add monitors and perfusionists, set their roles, and switch them active or inactive."
+        />
+        <AdminCard
+          href="/admin/import"
+          title="Import from Excel"
+          body="Upload a completed schedule workbook, or file someone's request form for them."
+        />
+        <AdminCard
           href="/admin/holidays"
           title="Holidays"
           body="Mark holiday dates so they use the weekend (2-shift) schedule."

@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { getMonitorSession } from "@/lib/auth";
+import { getPersonSession } from "@/lib/auth";
 import { getRepo } from "@/lib/db";
 import {
   currentMonth,
@@ -10,7 +10,7 @@ import {
   monthLabel,
   type MonthStr,
 } from "@/lib/dates";
-import { shiftByKey } from "@/lib/shifts";
+import { roleOfShift, shiftByKey } from "@/lib/shifts";
 import { mergedHolidays } from "@/lib/holidays";
 import { MonthNav } from "@/components/MonthNav";
 import { MonthCalendar } from "@/components/MonthCalendar";
@@ -23,20 +23,21 @@ export default async function SchedulePage({
 }: {
   searchParams: Promise<{ month?: string }>;
 }) {
-  const session = await getMonitorSession();
+  const session = await getPersonSession();
   const { month: monthParam } = await searchParams;
   const month: MonthStr = monthParam ?? currentMonth();
 
   const repo = getRepo();
-  const [assignments, monitors, holidays, meta, swaps] = await Promise.all([
+  const [assignments, people, holidays, meta, swaps] = await Promise.all([
     repo.getAssignments(month),
-    repo.listMonitors(),
+    repo.listPeople(),
     repo.listHolidays(),
     repo.getScheduleMeta(month),
     repo.listSwaps(month),
   ]);
 
-  const nameOf = new Map(monitors.map((m) => [m.id, m.name]));
+  const nameOf = new Map(people.map((p) => [p.id, p.name]));
+  const hasPerfusionists = assignments.some((a) => roleOfShift(a.shiftKey) === "perfusionist");
   const { set: holidaySet, names: holidayNames } = mergedHolidays(month, holidays);
   const published = meta.status === "published";
 
@@ -136,6 +137,12 @@ export default async function SchedulePage({
               Download CSV
             </a>
             <PrintButton />
+            {hasPerfusionists && (
+              <span className="inline-flex items-center gap-1.5 py-1.5 text-slate-500">
+                <span className="h-3 w-3 rounded-sm border border-sky-300 bg-sky-50" />
+                Perfusion shifts
+              </span>
+            )}
           </div>
 
           {/* On-screen month overview */}
@@ -145,6 +152,7 @@ export default async function SchedulePage({
               renderCell={(day) =>
                 day.items.map((a) => {
                   const shift = shiftByKey(a.shiftKey);
+                  const perfusion = roleOfShift(a.shiftKey) === "perfusionist";
                   const open = !a.primaryId;
                   const mineP = session && a.primaryId === session.id;
                   const mineB = session && a.backupId === session.id;
@@ -152,10 +160,18 @@ export default async function SchedulePage({
                     <div
                       key={a.id}
                       className={`rounded-md border px-1.5 py-1 text-[11px] leading-tight ${
-                        open ? "border-red-300 bg-red-50" : "border-slate-200 bg-white"
+                        open
+                          ? "border-red-300 bg-red-50"
+                          : perfusion
+                            ? "border-sky-200 bg-sky-50"
+                            : "border-slate-200 bg-white"
                       }`}
                     >
-                      <div className="font-semibold text-slate-500">{shift?.label}</div>
+                      <div
+                        className={`font-semibold ${perfusion ? "text-sky-700" : "text-slate-500"}`}
+                      >
+                        {shift?.label}
+                      </div>
                       <div
                         className={
                           open
@@ -226,6 +242,7 @@ export default async function SchedulePage({
                         <td className={`py-2 px-3 ${mineB ? "font-semibold text-teal-700" : "text-slate-500"}`}>
                           {a.backupId ? nameOf.get(a.backupId) : <span className="text-slate-300">—</span>}
                         </td>
+
                       </tr>
                     );
                   }),

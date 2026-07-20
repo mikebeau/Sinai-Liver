@@ -26,24 +26,24 @@ export default async function AdminSchedulePage({
   const month: MonthStr = monthParam ?? currentMonth();
 
   const repo = getRepo();
-  const [monitors, assignments, availability, holidays, monitorMonths, meta] =
+  const [people, assignments, availability, holidays, personMonths, meta] =
     await Promise.all([
-      repo.listMonitors(),
+      repo.listPeople(),
       repo.getAssignments(month),
       repo.getAvailability(month),
       repo.listHolidays(),
-      repo.listMonitorMonths(month),
+      repo.listPersonMonths(month),
       repo.getScheduleMeta(month),
     ]);
 
   const { set: holidaySet, names: holidayNames } = mergedHolidays(month, holidays);
 
-  // Slot -> monitorId -> preference
+  // Slot -> personId -> preference
   const prefsBySlot = new Map<string, Record<string, "want" | "flexible">>();
   for (const a of availability) {
     const key = `${a.date}|${a.shiftKey}`;
     const rec = prefsBySlot.get(key) ?? {};
-    rec[a.monitorId] = a.preference;
+    rec[a.personId] = a.preference;
     prefsBySlot.set(key, rec);
   }
 
@@ -70,8 +70,8 @@ export default async function AdminSchedulePage({
       return (shiftByKey(x.shiftKey)?.start ?? 0) - (shiftByKey(y.shiftKey)?.start ?? 0);
     });
 
-  const maxByMonitor: Record<string, number> = {};
-  for (const m of monitorMonths) maxByMonitor[m.monitorId] = m.maxShifts;
+  const maxByPerson: Record<string, number> = {};
+  for (const m of personMonths) maxByPerson[m.personId] = m.maxShifts;
 
   const hasDraft = assignments.length > 0;
   const unfilled = assignments.filter((a) => !a.primaryId).length;
@@ -116,10 +116,10 @@ export default async function AdminSchedulePage({
             <div className="text-sm text-slate-700">
               {unfilled > 0 ? (
                 <span className="text-red-600 font-medium">
-                  {unfilled} shift{unfilled === 1 ? "" : "s"} still need a primary monitor.
+                  {unfilled} shift{unfilled === 1 ? "" : "s"} still need someone.
                 </span>
               ) : (
-                <span className="text-teal-700 font-medium">Every shift has a primary monitor.</span>
+                <span className="text-teal-700 font-medium">Every shift has someone on it.</span>
               )}
             </div>
             {published ? (
@@ -137,7 +137,7 @@ export default async function AdminSchedulePage({
         )}
 
         {hasDraft ? (
-          <ScheduleEditor rows={rows} monitors={monitors} maxByMonitor={maxByMonitor} />
+          <ScheduleEditor rows={rows} people={people} maxByPerson={maxByPerson} />
         ) : (
           <div className="card p-8 text-center text-slate-500">
             No draft yet for {monthLabel(month)}. Click{" "}

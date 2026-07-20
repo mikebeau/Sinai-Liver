@@ -1,10 +1,10 @@
 import Link from "next/link";
-import { getMonitorSession } from "@/lib/auth";
+import { getPersonSession } from "@/lib/auth";
 import { isSupabaseConfigured } from "@/lib/db";
 import { signIn } from "@/lib/actions";
 
 export default async function HomePage() {
-  const session = await getMonitorSession();
+  const session = await getPersonSession();
   const demoMode = !isSupabaseConfigured();
 
   return (
@@ -62,6 +62,39 @@ export default async function HomePage() {
                 No password needed — just your name so we can save your shifts.
               </p>
             </div>
+            <fieldset>
+              <legend className="label">What do you sign up for?</legend>
+              <div className="space-y-2">
+                <label className="flex items-start gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm hover:bg-slate-50">
+                  <input
+                    type="checkbox"
+                    name="roles"
+                    value="monitor"
+                    defaultChecked
+                    className="mt-0.5 h-4 w-4"
+                  />
+                  <span>
+                    <span className="font-medium text-slate-800">Monitor</span>
+                    <span className="block text-xs text-slate-500">
+                      Three 8-hour shifts on weekdays, two 12-hour shifts at weekends.
+                    </span>
+                  </span>
+                </label>
+                <label className="flex items-start gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm hover:bg-slate-50">
+                  <input type="checkbox" name="roles" value="perfusionist" className="mt-0.5 h-4 w-4" />
+                  <span>
+                    <span className="font-medium text-slate-800">Perfusionist</span>
+                    <span className="block text-xs text-slate-500">
+                      Day and night 12-hour shifts, every day of the week.
+                    </span>
+                  </span>
+                </label>
+              </div>
+              <p className="mt-1 text-xs text-slate-500">
+                Tick both if you cover both. If you&apos;ve signed up before, your
+                existing roles are kept.
+              </p>
+            </fieldset>
             <button type="submit" className="btn-primary w-full">
               Continue
             </button>

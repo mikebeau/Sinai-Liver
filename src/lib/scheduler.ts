@@ -1,5 +1,5 @@
 import { asDate, daysInMonth, toDateStr, type DateStr, type MonthStr } from "./dates";
-import { shiftsForDate } from "./shifts";
+import { allShiftsForDate } from "./shifts";
 import type { Assignment, AvailabilityEntry } from "./types";
 
 /** The day before and the day after a date, as date strings. */
@@ -17,16 +17,22 @@ export interface GenerateInput {
   month: MonthStr;
   holidays: Set<DateStr>;
   availability: AvailabilityEntry[];
-  // monitorId -> max shifts they want this month (absent = no explicit cap)
-  maxByMonitor: Map<string, number>;
-  // whether to also try to fill a backup monitor per slot
+  // personId -> max shifts they want this month (absent = no explicit cap)
+  maxByPerson: Map<string, number>;
+  // whether to also try to fill a backup per slot
   assignBackups: boolean;
-  // prefer non-consecutive days for each monitor (default true)
+  // prefer non-consecutive days for each person (default true)
   spreadDays?: boolean;
+  /**
+   * Ids allowed to be scheduled. Availability already implies eligibility (you
+   * can only mark shifts your role has), but passing the active people keeps
+   * someone who has since been switched off out of a fresh draft.
+   */
+  eligible?: Set<string>;
 }
 
-export interface MonitorLoad {
-  monitorId: string;
+export interface PersonLoad {
+  personId: string;
   primary: number;
   backup: number;
 }
@@ -38,12 +44,12 @@ export interface GenerateResult {
     filledPrimary: number;
     filledBackup: number;
     unfilled: { date: DateStr; shiftKey: string }[];
-    perMonitor: MonitorLoad[];
+    perPerson: PersonLoad[];
   };
 }
 
 interface Candidate {
-  monitorId: string;
+  personId: string;
   want: boolean; // true = "want", false = "flexible"
 }
 
@@ -56,17 +62,23 @@ interface Slot {
 /**
  * Greedy auto-scheduler.
  *
+ * Covers both roles in one pass: monitor slots and perfusionist slots are built
+ * for every day, and the shift key a person marked decides which they compete
+ * for. Someone who holds both roles is therefore ranked for both, but the
+ * one-shift-a-day rule still stops them working a monitor and a perfusionist
+ * shift on the same date.
+ *
  * Rules honored:
- *  - Only assigns a monitor who marked the slot (want or flexible).
+ *  - Only assigns someone who marked the slot (want or flexible).
  *  - Prefers "want" over "flexible".
- *  - Respects each monitor's monthly max (primary assignments only).
- *  - At most one assignment per monitor per day (either role) — the "one shift
- *    a day" preference. If that leaves a slot unfillable, it's left open rather
- *    than double-booking someone.
+ *  - Respects each person's monthly max (primary assignments only).
+ *  - At most one assignment per person per day (either primary or backup) — the
+ *    "one shift a day" preference. If that leaves a slot unfillable, it's left
+ *    open rather than double-booking someone.
  *  - Spreads each person's shifts out: when several candidates are otherwise
  *    equal, it prefers someone who did NOT work the adjacent day (before/after),
  *    so people aren't scheduled on back-to-back days when it can be avoided.
- *  - Balances load fairly (by fill ratio against each monitor's max).
+ *  - Balances load fairly (by fill ratio against each person's max).
  *
  * Slots are filled scarcest-first so hard-to-cover shifts get first pick.
  *
@@ -75,22 +87,23 @@ interface Slot {
  * the candidate ranking rather than a hard constraint that could leave gaps.
  */
 export function generateSchedule(input: GenerateInput): GenerateResult {
-  const { month, holidays, availability, maxByMonitor, assignBackups } = input;
+  const { month, holidays, availability, maxByPerson, assignBackups, eligible } = input;
   const spreadDays = input.spreadDays !== false;
 
   // Index availability: `${date}|${shiftKey}` -> candidates
   const bySlot = new Map<string, Candidate[]>();
   for (const a of availability) {
+    if (eligible && !eligible.has(a.personId)) continue;
     const key = `${a.date}|${a.shiftKey}`;
     const list = bySlot.get(key) ?? [];
-    list.push({ monitorId: a.monitorId, want: a.preference === "want" });
+    list.push({ personId: a.personId, want: a.preference === "want" });
     bySlot.set(key, list);
   }
 
-  // Build the full slot list for the month.
+  // Build the full slot list for the month, both roles.
   const slots: Slot[] = [];
   for (const date of daysInMonth(month)) {
-    for (const shift of shiftsForDate(date, holidays)) {
+    for (const shift of allShiftsForDate(date, holidays)) {
       const key = `${date}|${shift.key}`;
       slots.push({ date, shiftKey: shift.key, candidates: bySlot.get(key) ?? [] });
     }
@@ -98,10 +111,10 @@ export function generateSchedule(input: GenerateInput): GenerateResult {
 
   const primaryLoad = new Map<string, number>();
   const backupLoad = new Map<string, number>();
-  const usedOnDay = new Map<DateStr, Set<string>>(); // date -> monitorIds working (any role)
-  const primaryOnDay = new Map<DateStr, Set<string>>(); // date -> monitorIds working a primary
+  const usedOnDay = new Map<DateStr, Set<string>>(); // date -> ids working that day
+  const primaryOnDay = new Map<DateStr, Set<string>>(); // date -> ids working a primary
 
-  const maxOf = (id: string) => maxByMonitor.get(id) ?? Number.POSITIVE_INFINITY;
+  const maxOf = (id: string) => maxByPerson.get(id) ?? Number.POSITIVE_INFINITY;
   const loadOf = (id: string) => primaryLoad.get(id) ?? 0;
   const ratioOf = (id: string) => {
     const max = maxOf(id);
@@ -123,7 +136,7 @@ export function generateSchedule(input: GenerateInput): GenerateResult {
     }
     return s;
   };
-  // How many adjacent days (yesterday/tomorrow) this monitor already works a
+  // How many adjacent days (yesterday/tomorrow) this person already works a
   // primary shift on — 0, 1, or 2. Lower is better (more spread out).
   const adjacencyOf = (id: string, date: DateStr) => {
     const [prev, next] = neighborDates(date);
@@ -139,17 +152,17 @@ export function generateSchedule(input: GenerateInput): GenerateResult {
     return [...cands].sort((a, b) => {
       if (a.want !== b.want) return a.want ? -1 : 1;
       if (spreadDays) {
-        const aa = adjacencyOf(a.monitorId, date);
-        const ab = adjacencyOf(b.monitorId, date);
+        const aa = adjacencyOf(a.personId, date);
+        const ab = adjacencyOf(b.personId, date);
         if (aa !== ab) return aa - ab;
       }
-      const ra = ratioOf(a.monitorId);
-      const rb = ratioOf(b.monitorId);
+      const ra = ratioOf(a.personId);
+      const rb = ratioOf(b.personId);
       if (ra !== rb) return ra - rb;
-      const la = loadOf(a.monitorId);
-      const lb = loadOf(b.monitorId);
+      const la = loadOf(a.personId);
+      const lb = loadOf(b.personId);
       if (la !== lb) return la - lb;
-      return a.monitorId.localeCompare(b.monitorId);
+      return a.personId.localeCompare(b.personId);
     });
   }
 
@@ -179,24 +192,24 @@ export function generateSchedule(input: GenerateInput): GenerateResult {
 
     // Primary: not already working that day, under their max.
     const primaryPick = ranked(slot.candidates, slot.date).find(
-      (c) => !used.has(c.monitorId) && loadOf(c.monitorId) < maxOf(c.monitorId),
+      (c) => !used.has(c.personId) && loadOf(c.personId) < maxOf(c.personId),
     );
     if (primaryPick) {
-      rec.primaryId = primaryPick.monitorId;
-      primaryLoad.set(primaryPick.monitorId, loadOf(primaryPick.monitorId) + 1);
-      used.add(primaryPick.monitorId);
-      dayUsersPrimary(slot.date).add(primaryPick.monitorId);
+      rec.primaryId = primaryPick.personId;
+      primaryLoad.set(primaryPick.personId, loadOf(primaryPick.personId) + 1);
+      used.add(primaryPick.personId);
+      dayUsersPrimary(slot.date).add(primaryPick.personId);
     }
 
     if (assignBackups) {
-      // Backup: a different monitor, also free that day. We don't strictly cap
+      // Backup: a different person, also free that day. We don't strictly cap
       // backups by max (a backup may never actually work) but still prefer
       // people with spare primary capacity via the ranking.
-      const backupPick = ranked(slot.candidates, slot.date).find((c) => !used.has(c.monitorId));
+      const backupPick = ranked(slot.candidates, slot.date).find((c) => !used.has(c.personId));
       if (backupPick) {
-        rec.backupId = backupPick.monitorId;
-        backupLoad.set(backupPick.monitorId, (backupLoad.get(backupPick.monitorId) ?? 0) + 1);
-        used.add(backupPick.monitorId);
+        rec.backupId = backupPick.personId;
+        backupLoad.set(backupPick.personId, (backupLoad.get(backupPick.personId) ?? 0) + 1);
+        used.add(backupPick.personId);
       }
     }
   }
@@ -206,13 +219,13 @@ export function generateSchedule(input: GenerateInput): GenerateResult {
     .filter((a) => !a.primaryId)
     .map((a) => ({ date: a.date, shiftKey: a.shiftKey }));
 
-  const monitorIds = new Set<string>();
-  for (const id of primaryLoad.keys()) monitorIds.add(id);
-  for (const id of backupLoad.keys()) monitorIds.add(id);
-  const perMonitor: MonitorLoad[] = [...monitorIds].map((monitorId) => ({
-    monitorId,
-    primary: primaryLoad.get(monitorId) ?? 0,
-    backup: backupLoad.get(monitorId) ?? 0,
+  const personIds = new Set<string>();
+  for (const id of primaryLoad.keys()) personIds.add(id);
+  for (const id of backupLoad.keys()) personIds.add(id);
+  const perPerson: PersonLoad[] = [...personIds].map((personId) => ({
+    personId,
+    primary: primaryLoad.get(personId) ?? 0,
+    backup: backupLoad.get(personId) ?? 0,
   }));
 
   return {
@@ -222,7 +235,7 @@ export function generateSchedule(input: GenerateInput): GenerateResult {
       filledPrimary: assignments.filter((a) => a.primaryId).length,
       filledBackup: assignments.filter((a) => a.backupId).length,
       unfilled,
-      perMonitor,
+      perPerson,
     },
   };
 }

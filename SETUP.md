@@ -107,17 +107,39 @@ Share that URL with the team. Done.
 
 ---
 
+## Upgrading an existing database
+
+If your Supabase project predates roles (monitor / perfusionist), run
+[`supabase/migrate-to-people.sql`](./supabase/migrate-to-people.sql) once in the
+**SQL Editor**. It renames `monitors` to `people`, adds the role and active
+columns, and folds perfusionist cover into the ordinary schedule. Fresh projects
+get the new shape from `schema.sql` and can skip it.
+
 ## How the team uses it
 
-- **Monitors**: open the URL, type their name, and paint the shifts they can
-  work (green = want, amber = flexible). They set a monthly max and hit save.
-- **Coordinator**: signs into **Admin**, reviews availability, clicks
-  **Generate draft**, tweaks assignments and backups by hand, then **Publish**.
+- **Monitors and perfusionists**: open the URL, type their name, tick the role(s)
+  they cover, and paint the shifts they can work (green = want, amber = flexible).
+  They set a monthly max and hit save. Anyone holding both roles gets a tab per
+  role, saved separately. If a monitor would rather fill in the usual Excel
+  request form, **Upload Excel request form** on the availability page reads it
+  and fills the grid in for them.
+- **Coordinator**: signs into **Admin**, reviews availability (the overview
+  names everyone who hasn't answered yet), clicks **Generate draft**, tweaks
+  assignments and backups by hand, then **Publish**. **Admin → People** is where
+  people are added, given roles, and switched active or inactive as they rotate
+  on and off the rota. **Admin → Import from Excel** loads a finished schedule
+  workbook straight onto the site instead, and can file a request form on
+  someone else's behalf.
 - **Everyone**: sees the published schedule, can download/print it, and can
   give away or pick up shifts under "Swap or give away a shift".
 
 ## Notes
 
+- **Excel imports** expect the team's usual layouts: month tabs named like
+  `8-2026`; on a schedule, the printed time range decides the shift and names sit
+  in the row under their shift label; on a request form, red means unavailable,
+  green means preferred, and blank means available if needed. Every import shows
+  you what it will change before saving, and replaces that month wholesale.
 - **Access:** when `SITE_PASSWORD` is set, the entire site is gated by that one
   shared password — visitors enter it once, then use the app normally. This is
   what keeps the schedule and availability off the public internet. Share it

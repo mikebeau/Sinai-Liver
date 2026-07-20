@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { saveAvailability, type AvailabilityCell } from "@/lib/actions";
-import type { Preference } from "@/lib/types";
+import { ROLE_LABELS, type Preference, type Role } from "@/lib/types";
 import type { MonthStr } from "@/lib/dates";
 import { MonthCalendar } from "@/components/MonthCalendar";
 
@@ -39,11 +39,14 @@ function cellClasses(state: Preference | undefined, selectable: boolean): string
 
 export function AvailabilityGrid({
   month,
+  role,
   days,
   initialCells,
   initialMax,
 }: {
   month: MonthStr;
+  /** Which role's grid this is — saved separately from the other role's. */
+  role: Role;
   days: DayView[];
   initialCells: Record<string, Preference>;
   initialMax: number;
@@ -116,7 +119,7 @@ export function AvailabilityGrid({
         return { date, shiftKey, preference: v as Preference };
       });
     try {
-      const res = await saveAvailability({ month, cells: payload, maxShifts });
+      const res = await saveAvailability({ month, role, cells: payload, maxShifts });
       setSavedMsg(`Saved ${res.savedCount} shift${res.savedCount === 1 ? "" : "s"} ✓`);
       setDirty(false);
     } catch {
@@ -191,8 +194,8 @@ export function AvailabilityGrid({
           </button>
         </div>
         <p className="mt-2 text-xs text-slate-500">
-          Pick a brush, then click (or click-and-drag on desktop) across the
-          shift boxes. Click a box again with the same brush to unselect it.
+          Marking <strong>{ROLE_LABELS[role].toLowerCase()}</strong> shifts. Pick a
+          brush, then click (or click-and-drag on desktop) across the shift boxes. Click a box again with the same brush to unselect it.
           Unmarked boxes are red — you&apos;re unavailable. On a phone, tap each box.
         </p>
       </div>

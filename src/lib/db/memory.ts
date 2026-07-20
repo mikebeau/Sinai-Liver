@@ -2,9 +2,10 @@ import type { DateStr, MonthStr } from "../dates";
 import type {
   Assignment,
   AvailabilityEntry,
-  Monitor,
-  MonitorMonth,
+  Person,
+  PersonMonth,
   Preference,
+  Role,
   ScheduleMeta,
   SwapRequest,
   SwapRole,
@@ -18,10 +19,10 @@ import type { Repo } from "./repo";
 // production uses the Supabase implementation.
 
 interface Store {
-  monitors: Map<string, Monitor>;
+  people: Map<string, Person>;
   holidays: Set<DateStr>;
   availability: AvailabilityEntry[];
-  monitorMonths: MonitorMonth[];
+  personMonths: PersonMonth[];
   assignments: Map<string, Assignment>;
   scheduleMeta: Map<MonthStr, ScheduleMeta>;
   swaps: Map<string, SwapRequest>;
@@ -33,10 +34,10 @@ const g = globalThis as unknown as { __liverStore?: Store };
 function store(): Store {
   if (!g.__liverStore) {
     g.__liverStore = {
-      monitors: new Map(),
+      people: new Map(),
       holidays: new Set(),
       availability: [],
-      monitorMonths: [],
+      personMonths: [],
       assignments: new Map(),
       scheduleMeta: new Map(),
       swaps: new Map(),
@@ -60,29 +61,61 @@ function normalizeName(name: string): string {
   return name.trim().replace(/\s+/g, " ");
 }
 
+function mergeRoles(existing: Role[], added: Role[] | undefined): Role[] {
+  if (!added || added.length === 0) return existing;
+  const set = new Set<Role>([...existing, ...added]);
+  return [...set];
+}
+
 export const memoryRepo: Repo = {
-  async listMonitors() {
-    return [...store().monitors.values()].sort((a, b) => a.name.localeCompare(b.name));
+  async listPeople() {
+    return [...store().people.values()].sort((a, b) => a.name.localeCompare(b.name));
   },
 
-  async getOrCreateMonitor(rawName: string) {
+  async getOrCreatePerson(rawName: string, roles?: Role[]) {
     const name = normalizeName(rawName);
-    const existing = [...store().monitors.values()].find(
-      (m) => m.name.toLowerCase() === name.toLowerCase(),
+    const existing = [...store().people.values()].find(
+      (p) => p.name.toLowerCase() === name.toLowerCase(),
     );
-    if (existing) return existing;
-    const m: Monitor = { id: id("mon"), name };
-    store().monitors.set(m.id, m);
-    return m;
+    if (existing) {
+      existing.roles = mergeRoles(existing.roles, roles);
+      return existing;
+    }
+    const p: Person = {
+      id: id("person"),
+      name,
+      roles: roles?.length ? [...new Set(roles)] : ["monitor"],
+      active: true,
+    };
+    store().people.set(p.id, p);
+    return p;
   },
 
-  async getMonitor(mid: string) {
-    return store().monitors.get(mid) ?? null;
+  async getPerson(pid: string) {
+    return store().people.get(pid) ?? null;
   },
 
-  async ensureMonitor(mid: string, name: string) {
+  async ensurePerson(pid: string, name: string, roles?: Role[]) {
     const s = store();
-    if (!s.monitors.has(mid)) s.monitors.set(mid, { id: mid, name });
+    const existing = s.people.get(pid);
+    if (existing) {
+      existing.roles = mergeRoles(existing.roles, roles);
+      return;
+    }
+    s.people.set(pid, {
+      id: pid,
+      name,
+      roles: roles?.length ? [...new Set(roles)] : ["monitor"],
+      active: true,
+    });
+  },
+
+  async updatePerson(pid, patch) {
+    const p = store().people.get(pid);
+    if (!p) return;
+    if (patch.name !== undefined) p.name = normalizeName(patch.name);
+    if (patch.roles !== undefined && patch.roles.length > 0) p.roles = [...new Set(patch.roles)];
+    if (patch.active !== undefined) p.active = patch.active;
   },
 
   async listHolidays() {
@@ -98,39 +131,52 @@ export const memoryRepo: Repo = {
     return store().availability.filter((a) => a.month === month);
   },
 
-  async getMonitorAvailability(month: MonthStr, monitorId: string) {
-    return store().availability.filter((a) => a.month === month && a.monitorId === monitorId);
+  async getPersonAvailability(month: MonthStr, personId: string) {
+    return store().availability.filter((a) => a.month === month && a.personId === personId);
   },
 
-  async saveMonitorAvailability(
+  async savePersonAvailability(
     month: MonthStr,
-    monitorId: string,
+    personId: string,
     entries: { date: DateStr; shiftKey: string; preference: Preference }[],
+    shiftKeys?: string[],
   ) {
     const s = store();
+    const scope = shiftKeys ? new Set(shiftKeys) : null;
     s.availability = s.availability.filter(
-      (a) => !(a.month === month && a.monitorId === monitorId),
+      (a) =>
+        !(
+          a.month === month &&
+          a.personId === personId &&
+          (scope === null || scope.has(a.shiftKey))
+        ),
     );
     for (const e of entries) {
-      s.availability.push({ monitorId, month, date: e.date, shiftKey: e.shiftKey, preference: e.preference });
+      s.availability.push({
+        personId,
+        month,
+        date: e.date,
+        shiftKey: e.shiftKey,
+        preference: e.preference,
+      });
     }
   },
 
-  async getMonitorMonth(month: MonthStr, monitorId: string) {
+  async getPersonMonth(month: MonthStr, personId: string) {
     return (
-      store().monitorMonths.find((m) => m.month === month && m.monitorId === monitorId) ?? null
+      store().personMonths.find((m) => m.month === month && m.personId === personId) ?? null
     );
   },
 
-  async listMonitorMonths(month: MonthStr) {
-    return store().monitorMonths.filter((m) => m.month === month);
+  async listPersonMonths(month: MonthStr) {
+    return store().personMonths.filter((m) => m.month === month);
   },
 
-  async setMaxShifts(month: MonthStr, monitorId: string, maxShifts: number) {
+  async setMaxShifts(month: MonthStr, personId: string, maxShifts: number) {
     const s = store();
-    const existing = s.monitorMonths.find((m) => m.month === month && m.monitorId === monitorId);
+    const existing = s.personMonths.find((m) => m.month === month && m.personId === personId);
     if (existing) existing.maxShifts = maxShifts;
-    else s.monitorMonths.push({ month, monitorId, maxShifts });
+    else s.personMonths.push({ month, personId, maxShifts });
   },
 
   async getAssignments(month: MonthStr) {

@@ -24,6 +24,13 @@ export function asDate(d: DateStr): Date {
   return new Date(y, m - 1, day);
 }
 
+/** The calendar day before `d`, which may fall in the previous month. */
+export function previousDay(d: DateStr): DateStr {
+  const { y, m, day } = parseDate(d);
+  const prev = new Date(y, m - 1, day - 1);
+  return toDateStr(prev.getFullYear(), prev.getMonth() + 1, prev.getDate());
+}
+
 export function monthOf(d: DateStr): MonthStr {
   return d.slice(0, 7);
 }

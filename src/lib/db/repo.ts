@@ -2,9 +2,10 @@ import type { DateStr, MonthStr } from "../dates";
 import type {
   Assignment,
   AvailabilityEntry,
-  Monitor,
-  MonitorMonth,
+  Person,
+  PersonMonth,
   Preference,
+  Role,
   ScheduleMeta,
   SwapRequest,
   SwapRole,
@@ -13,12 +14,21 @@ import type {
 // The full data-access surface. Implemented twice: an in-memory store for local
 // development (no accounts needed) and a Supabase/Postgres store for hosting.
 export interface Repo {
-  // Monitors
-  listMonitors(): Promise<Monitor[]>;
-  getOrCreateMonitor(name: string): Promise<Monitor>;
-  getMonitor(id: string): Promise<Monitor | null>;
-  // Ensures a monitor row exists for an id already held in a session cookie.
-  ensureMonitor(id: string, name: string): Promise<void>;
+  // People (monitors and perfusionists — role is a property, not a table)
+  listPeople(): Promise<Person[]>;
+  /**
+   * Finds a person by name (case-insensitive) or creates them. Any roles given
+   * are added to an existing person rather than replacing theirs, so importing
+   * a perfusionist sheet can grant a second role without losing the first.
+   */
+  getOrCreatePerson(name: string, roles?: Role[]): Promise<Person>;
+  getPerson(id: string): Promise<Person | null>;
+  // Ensures a person row exists for an id already held in a session cookie.
+  ensurePerson(id: string, name: string, roles?: Role[]): Promise<void>;
+  updatePerson(
+    id: string,
+    patch: { name?: string; roles?: Role[]; active?: boolean },
+  ): Promise<void>;
 
   // Holidays (global, keyed by date string)
   listHolidays(): Promise<DateStr[]>;
@@ -26,18 +36,23 @@ export interface Repo {
 
   // Availability
   getAvailability(month: MonthStr): Promise<AvailabilityEntry[]>;
-  getMonitorAvailability(month: MonthStr, monitorId: string): Promise<AvailabilityEntry[]>;
-  // Replaces the monitor's entire set of entries for the month.
-  saveMonitorAvailability(
+  getPersonAvailability(month: MonthStr, personId: string): Promise<AvailabilityEntry[]>;
+  /**
+   * Replaces the person's entries for the month. When `shiftKeys` is given only
+   * those slots are replaced, which lets someone save one role's grid without
+   * wiping the other role's answers.
+   */
+  savePersonAvailability(
     month: MonthStr,
-    monitorId: string,
+    personId: string,
     entries: { date: DateStr; shiftKey: string; preference: Preference }[],
+    shiftKeys?: string[],
   ): Promise<void>;
 
-  // Max shifts per monitor per month
-  getMonitorMonth(month: MonthStr, monitorId: string): Promise<MonitorMonth | null>;
-  listMonitorMonths(month: MonthStr): Promise<MonitorMonth[]>;
-  setMaxShifts(month: MonthStr, monitorId: string, maxShifts: number): Promise<void>;
+  // Max shifts per person per month
+  getPersonMonth(month: MonthStr, personId: string): Promise<PersonMonth | null>;
+  listPersonMonths(month: MonthStr): Promise<PersonMonth[]>;
+  setMaxShifts(month: MonthStr, personId: string, maxShifts: number): Promise<void>;
 
   // Schedule
   getAssignments(month: MonthStr): Promise<Assignment[]>;

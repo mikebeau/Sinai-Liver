@@ -1,9 +1,9 @@
 import Link from "next/link";
-import { getMonitorSession, isAdmin } from "@/lib/auth";
+import { getPersonSession, isAdmin } from "@/lib/auth";
 import { signOut } from "@/lib/actions";
 
 export async function SiteHeader() {
-  const [session, admin] = await Promise.all([getMonitorSession(), isAdmin()]);
+  const [session, admin] = await Promise.all([getPersonSession(), isAdmin()]);
 
   return (
     <header className="no-print bg-white border-b border-slate-200">

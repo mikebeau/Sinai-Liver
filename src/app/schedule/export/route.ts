@@ -1,6 +1,6 @@
 import { getRepo } from "@/lib/db";
 import { currentMonth, weekdayName } from "@/lib/dates";
-import { shiftByKey } from "@/lib/shifts";
+import { roleOfShift, shiftByKey } from "@/lib/shifts";
 
 function csvCell(value: string): string {
   if (/[",\n]/.test(value)) return `"${value.replace(/"/g, '""')}"`;
@@ -12,18 +12,18 @@ export async function GET(request: Request) {
   const month = url.searchParams.get("month") ?? currentMonth();
 
   const repo = getRepo();
-  const [assignments, monitors] = await Promise.all([
+  const [assignments, people] = await Promise.all([
     repo.getAssignments(month),
-    repo.listMonitors(),
+    repo.listPeople(),
   ]);
-  const nameOf = new Map(monitors.map((m) => [m.id, m.name]));
+  const nameOf = new Map(people.map((p) => [p.id, p.name]));
 
   const sorted = [...assignments].sort((a, b) => {
     if (a.date !== b.date) return a.date.localeCompare(b.date);
     return (shiftByKey(a.shiftKey)?.start ?? 0) - (shiftByKey(b.shiftKey)?.start ?? 0);
   });
 
-  const header = ["Date", "Weekday", "Shift", "Time", "Primary", "Backup"];
+  const header = ["Date", "Weekday", "Role", "Shift", "Time", "Primary", "Backup"];
   const lines = [header.map(csvCell).join(",")];
   for (const a of sorted) {
     const shift = shiftByKey(a.shiftKey);
@@ -31,6 +31,7 @@ export async function GET(request: Request) {
       [
         a.date,
         weekdayName(a.date),
+        roleOfShift(a.shiftKey) === "perfusionist" ? "Perfusionist" : "Monitor",
         shift?.label ?? a.shiftKey,
         shift?.time ?? "",
         a.primaryId ? nameOf.get(a.primaryId) ?? "" : "",

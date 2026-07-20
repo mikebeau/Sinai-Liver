@@ -7,6 +7,7 @@ import {
   type MonthStr,
 } from "./dates";
 import { shiftsForDate, type ShiftDef } from "./shifts";
+import type { Role } from "./types";
 import { mergedHolidays } from "./holidays";
 
 export interface DayView {
@@ -23,8 +24,13 @@ export interface DayView {
 // Precomputes the calendar structure for a month so client components don't
 // need date logic. Weekend/holiday days carry the 2-shift schedule. The passed
 // `holidays` set is the admin-entered ones; federal holidays are merged in
-// automatically.
-export function buildMonthView(month: MonthStr, holidays: Set<DateStr>): DayView[] {
+// automatically. `role` decides which shifts each day carries — perfusionists
+// run the same two 12-hour shifts every day.
+export function buildMonthView(
+  month: MonthStr,
+  holidays: Set<DateStr>,
+  role: Role = "monitor",
+): DayView[] {
   const { set, names } = mergedHolidays(month, holidays);
   return daysInMonth(month).map((date) => {
     const weekend = isWeekendDate(date);
@@ -37,7 +43,7 @@ export function buildMonthView(month: MonthStr, holidays: Set<DateStr>): DayView
       isHoliday: holiday,
       holidayName: names.get(date) ?? null,
       usesWeekendSchedule: weekend || holiday,
-      shifts: shiftsForDate(date, set),
+      shifts: shiftsForDate(date, set, role),
     };
   });
 }

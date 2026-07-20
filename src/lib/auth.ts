@@ -8,20 +8,20 @@ import { createHash } from "node:crypto";
 //    a hash of it in a cookie and compare against the hash of the configured
 //    password on each request.
 
-const MONITOR_COOKIE = "lm_monitor";
+const PERSON_COOKIE = "lm_monitor"; // name kept for existing sessions
 const ADMIN_COOKIE = "lm_admin";
 const SITE_COOKIE = "lm_site";
 
-export interface MonitorSession {
+export interface PersonSession {
   id: string;
   name: string;
 }
 
-export async function getMonitorSession(): Promise<MonitorSession | null> {
-  const raw = (await cookies()).get(MONITOR_COOKIE)?.value;
+export async function getPersonSession(): Promise<PersonSession | null> {
+  const raw = (await cookies()).get(PERSON_COOKIE)?.value;
   if (!raw) return null;
   try {
-    const parsed = JSON.parse(raw) as MonitorSession;
+    const parsed = JSON.parse(raw) as PersonSession;
     if (parsed && typeof parsed.id === "string" && typeof parsed.name === "string") {
       return parsed;
     }
@@ -31,8 +31,8 @@ export async function getMonitorSession(): Promise<MonitorSession | null> {
   return null;
 }
 
-export async function setMonitorSession(session: MonitorSession): Promise<void> {
-  (await cookies()).set(MONITOR_COOKIE, JSON.stringify(session), {
+export async function setPersonSession(session: PersonSession): Promise<void> {
+  (await cookies()).set(PERSON_COOKIE, JSON.stringify(session), {
     httpOnly: true,
     sameSite: "lax",
     path: "/",
@@ -40,8 +40,8 @@ export async function setMonitorSession(session: MonitorSession): Promise<void> 
   });
 }
 
-export async function clearMonitorSession(): Promise<void> {
-  (await cookies()).delete(MONITOR_COOKIE);
+export async function clearPersonSession(): Promise<void> {
+  (await cookies()).delete(PERSON_COOKIE);
 }
 
 function adminPassword(): string {

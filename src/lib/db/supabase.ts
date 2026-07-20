@@ -3,13 +3,15 @@ import type { DateStr, MonthStr } from "../dates";
 import type {
   Assignment,
   AvailabilityEntry,
-  Monitor,
-  MonitorMonth,
+  Person,
+  PersonMonth,
   Preference,
+  Role,
   ScheduleMeta,
   SwapRequest,
   SwapRole,
 } from "../types";
+import { isRole } from "../types";
 import type { Repo } from "./repo";
 
 // Supabase/Postgres implementation. Uses the service-role key, so this module
@@ -21,12 +23,20 @@ function normalizeName(name: string): string {
 }
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
-function toMonitor(r: any): Monitor {
-  return { id: r.id, name: r.name };
+function toPerson(r: any): Person {
+  // `roles` is a text[] in Postgres. Guard against nulls from rows written
+  // before the column existed, and never hand back an empty role list.
+  const roles = (Array.isArray(r.roles) ? r.roles : []).filter(isRole) as Role[];
+  return {
+    id: r.id,
+    name: r.name,
+    roles: roles.length ? roles : ["monitor"],
+    active: r.active !== false,
+  };
 }
 function toAvailability(r: any): AvailabilityEntry {
   return {
-    monitorId: r.monitor_id,
+    personId: r.person_id,
     month: r.month,
     date: r.date,
     shiftKey: r.shift_key,
@@ -70,36 +80,69 @@ export function createSupabaseRepo(url: string, serviceKey: string): Repo {
   }
 
   return {
-    async listMonitors() {
-      const data = await requireOk(db.from("monitors").select("*").order("name"));
-      return (data ?? []).map(toMonitor);
+    async listPeople() {
+      const data = await requireOk(db.from("people").select("*").order("name"));
+      return (data ?? []).map(toPerson);
     },
 
-    async getOrCreateMonitor(rawName: string) {
+    async getOrCreatePerson(rawName: string, roles?: Role[]) {
       const name = normalizeName(rawName);
       const found = await requireOk(
-        db.from("monitors").select("*").ilike("name", name).limit(1),
+        db.from("people").select("*").ilike("name", name).limit(1),
       );
-      if (found && found.length) return toMonitor(found[0]);
+      if (found && found.length) {
+        const person = toPerson(found[0]);
+        // Adding a role never takes one away — someone who covers both jobs
+        // must keep both when either sheet is imported.
+        const merged = [...new Set([...person.roles, ...(roles ?? [])])];
+        if (merged.length !== person.roles.length) {
+          await requireOk(db.from("people").update({ roles: merged }).eq("id", person.id).select());
+          return { ...person, roles: merged };
+        }
+        return person;
+      }
       const inserted = await requireOk(
-        db.from("monitors").insert({ name }).select("*").single(),
+        db
+          .from("people")
+          .insert({ name, roles: roles?.length ? [...new Set(roles)] : ["monitor"], active: true })
+          .select("*")
+          .single(),
       );
-      return toMonitor(inserted);
+      return toPerson(inserted);
     },
 
-    async getMonitor(mid: string) {
-      const { data, error } = await db.from("monitors").select("*").eq("id", mid).maybeSingle();
+    async getPerson(pid: string) {
+      const { data, error } = await db.from("people").select("*").eq("id", pid).maybeSingle();
       if (error) throw error;
-      return data ? toMonitor(data) : null;
+      return data ? toPerson(data) : null;
     },
 
-    async ensureMonitor(mid: string, name: string) {
+    async ensurePerson(pid: string, name: string, roles?: Role[]) {
       await requireOk(
         db
-          .from("monitors")
-          .upsert({ id: mid, name }, { onConflict: "id", ignoreDuplicates: true })
+          .from("people")
+          .upsert(
+            {
+              id: pid,
+              name,
+              roles: roles?.length ? [...new Set(roles)] : ["monitor"],
+              active: true,
+            },
+            { onConflict: "id", ignoreDuplicates: true },
+          )
           .select(),
       );
+    },
+
+    async updatePerson(pid, patch) {
+      const row: Record<string, unknown> = {};
+      if (patch.name !== undefined) row.name = normalizeName(patch.name);
+      if (patch.roles !== undefined && patch.roles.length > 0) {
+        row.roles = [...new Set(patch.roles)];
+      }
+      if (patch.active !== undefined) row.active = patch.active;
+      if (Object.keys(row).length === 0) return;
+      await requireOk(db.from("people").update(row).eq("id", pid).select());
     },
 
     async listHolidays() {
@@ -120,26 +163,32 @@ export function createSupabaseRepo(url: string, serviceKey: string): Repo {
       return (data ?? []).map(toAvailability);
     },
 
-    async getMonitorAvailability(month: MonthStr, monitorId: string) {
+    async getPersonAvailability(month: MonthStr, personId: string) {
       const data = await requireOk(
-        db.from("availability").select("*").eq("month", month).eq("monitor_id", monitorId),
+        db.from("availability").select("*").eq("month", month).eq("person_id", personId),
       );
       return (data ?? []).map(toAvailability);
     },
 
-    async saveMonitorAvailability(
+    async savePersonAvailability(
       month: MonthStr,
-      monitorId: string,
+      personId: string,
       entries: { date: DateStr; shiftKey: string; preference: Preference }[],
+      shiftKeys?: string[],
     ) {
-      await requireOk(
-        db.from("availability").delete().eq("month", month).eq("monitor_id", monitorId).select(),
-      );
+      const del = db
+        .from("availability")
+        .delete()
+        .eq("month", month)
+        .eq("person_id", personId);
+      // Scoping the delete to one role's shift keys lets someone save their
+      // monitor grid without clearing their perfusionist answers.
+      await requireOk((shiftKeys ? del.in("shift_key", shiftKeys) : del).select());
       if (entries.length) {
         await requireOk(
           db.from("availability").insert(
             entries.map((e) => ({
-              monitor_id: monitorId,
+              person_id: personId,
               month,
               date: e.date,
               shift_key: e.shiftKey,
@@ -150,35 +199,35 @@ export function createSupabaseRepo(url: string, serviceKey: string): Repo {
       }
     },
 
-    async getMonitorMonth(month: MonthStr, monitorId: string) {
+    async getPersonMonth(month: MonthStr, personId: string) {
       const { data, error } = await db
-        .from("monitor_months")
+        .from("person_months")
         .select("*")
         .eq("month", month)
-        .eq("monitor_id", monitorId)
+        .eq("person_id", personId)
         .maybeSingle();
       if (error) throw error;
       return data
-        ? { monitorId: data.monitor_id, month: data.month, maxShifts: data.max_shifts }
+        ? { personId: data.person_id, month: data.month, maxShifts: data.max_shifts }
         : null;
     },
 
-    async listMonitorMonths(month: MonthStr) {
-      const data = await requireOk(db.from("monitor_months").select("*").eq("month", month));
-      return (data ?? []).map((r: { monitor_id: string; month: string; max_shifts: number }) => ({
-        monitorId: r.monitor_id,
+    async listPersonMonths(month: MonthStr) {
+      const data = await requireOk(db.from("person_months").select("*").eq("month", month));
+      return (data ?? []).map((r: { person_id: string; month: string; max_shifts: number }) => ({
+        personId: r.person_id,
         month: r.month,
         maxShifts: r.max_shifts,
-      })) as MonitorMonth[];
+      })) as PersonMonth[];
     },
 
-    async setMaxShifts(month: MonthStr, monitorId: string, maxShifts: number) {
+    async setMaxShifts(month: MonthStr, personId: string, maxShifts: number) {
       await requireOk(
         db
-          .from("monitor_months")
+          .from("person_months")
           .upsert(
-            { monitor_id: monitorId, month, max_shifts: maxShifts },
-            { onConflict: "monitor_id,month" },
+            { person_id: personId, month, max_shifts: maxShifts },
+            { onConflict: "person_id,month" },
           )
           .select(),
       );

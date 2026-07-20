@@ -13,46 +13,88 @@ function check(cond: boolean, msg: string) {
 }
 
 async function main() {
-  // 1. Sign-in (getOrCreateMonitor) — case-insensitive dedupe
-  const alice = await repo.getOrCreateMonitor("Alice Smith");
-  const aliceAgain = await repo.getOrCreateMonitor("alice smith");
-  check(alice.id === aliceAgain.id, "same name (any case) resolves to one monitor");
-  const bob = await repo.getOrCreateMonitor("Bob Jones");
-  const cara = await repo.getOrCreateMonitor("Cara Lee");
+  // 1. Sign-in (getOrCreatePerson) — case-insensitive dedupe
+  const alice = await repo.getOrCreatePerson("Alice Smith", ["monitor"]);
+  const aliceAgain = await repo.getOrCreatePerson("alice smith");
+  check(alice.id === aliceAgain.id, "same name (any case) resolves to one person");
+  const bob = await repo.getOrCreatePerson("Bob Jones", ["monitor"]);
+  const cara = await repo.getOrCreatePerson("Cara Lee", ["monitor"]);
+  // Dana covers both jobs; Erik is on the books but currently inactive.
+  const dana = await repo.getOrCreatePerson("Dana Kim", ["perfusionist"]);
+  const danaBoth = await repo.getOrCreatePerson("Dana Kim", ["monitor"]);
+  check(
+    danaBoth.roles.includes("monitor") && danaBoth.roles.includes("perfusionist"),
+    `a second role is added, not replaced (${danaBoth.roles.join("+")})`,
+  );
+  const erik = await repo.getOrCreatePerson("Erik Vance", ["monitor"]);
+  await repo.updatePerson(erik.id, { active: false });
+  check((await repo.getPerson(erik.id))!.active === false, "a person can be made inactive");
 
   // 2. Each marks availability for the whole month + a max
   const days = daysInMonth(month);
   const holidays = new Set<string>();
-  for (const m of [alice, bob, cara]) {
+  for (const m of [alice, bob, cara, dana, erik]) {
     const cells = [];
     for (const date of days) {
-      for (const shift of shiftsForDate(date, holidays)) {
-        cells.push({ date, shiftKey: shift.key, preference: "flexible" as const });
+      for (const role of m.roles) {
+        for (const shift of shiftsForDate(date, holidays, role)) {
+          cells.push({ date, shiftKey: shift.key, preference: "flexible" as const });
+        }
       }
     }
-    await repo.saveMonitorAvailability(month, m.id, cells);
+    await repo.savePersonAvailability(month, m.id, cells);
     await repo.setMaxShifts(month, m.id, 8);
   }
   const avail = await repo.getAvailability(month);
   check(avail.length > 0, `availability saved (${avail.length} cells)`);
 
-  // Re-saving replaces rather than appends
-  await repo.saveMonitorAvailability(month, alice.id, [
+  // Saving one role's grid leaves the other role's answers alone.
+  const danaBefore = await repo.getPersonAvailability(month, dana.id);
+  await repo.savePersonAvailability(
+    month,
+    dana.id,
+    [{ date: days[0], shiftKey: "pf_day", preference: "want" }],
+    ["pf_day", "pf_night"],
+  );
+  const danaAfter = await repo.getPersonAvailability(month, dana.id);
+  const danaMonitorCells = danaAfter.filter((a) => !a.shiftKey.startsWith("pf_"));
+  check(
+    danaAfter.filter((a) => a.shiftKey.startsWith("pf_")).length === 1 &&
+      danaMonitorCells.length === danaBefore.filter((a) => !a.shiftKey.startsWith("pf_")).length,
+    `saving one role's grid keeps the other role's answers (${danaMonitorCells.length} monitor cells kept)`,
+  );
+
+  // Re-saving without a scope replaces everything for that person
+  await repo.savePersonAvailability(month, alice.id, [
     { date: days[0], shiftKey: "wd_night", preference: "want" },
   ]);
-  const aliceAvail = await repo.getMonitorAvailability(month, alice.id);
-  check(aliceAvail.length === 1, `re-save replaces a monitor's entries (${aliceAvail.length})`);
+  const aliceAvail = await repo.getPersonAvailability(month, alice.id);
+  check(aliceAvail.length === 1, `re-save replaces a person's entries (${aliceAvail.length})`);
 
   // 3. Generate schedule (admin) and persist
   const freshAvail = await repo.getAvailability(month);
-  const mm = await repo.listMonitorMonths(month);
+  const mm = await repo.listPersonMonths(month);
+  const people = await repo.listPeople();
   const { assignments } = generateSchedule({
     month,
     holidays,
     availability: freshAvail,
-    maxByMonitor: new Map(mm.map((x) => [x.monitorId, x.maxShifts])),
+    maxByPerson: new Map(mm.map((x) => [x.personId, x.maxShifts])),
     assignBackups: true,
+    eligible: new Set(people.filter((p) => p.active).map((p) => p.id)),
   });
+  check(
+    assignments.some((a) => a.shiftKey.startsWith("pf_")),
+    "perfusionist slots are part of the generated schedule",
+  );
+  check(
+    !assignments.some((a) => a.primaryId === erik.id || a.backupId === erik.id),
+    "an inactive person is never scheduled",
+  );
+  check(
+    !assignments.some((a) => a.shiftKey.startsWith("pf_") && a.primaryId === alice.id),
+    "a monitor-only person is never put on a perfusion shift",
+  );
   await repo.replaceAssignments(month, assignments);
   await repo.setScheduleStatus(month, "draft");
   const saved = await repo.getAssignments(month);
