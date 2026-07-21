@@ -1,4 +1,4 @@
-import { isWeekend, previousDay, type DateStr } from "./dates";
+import { isWeekend, parseDate, previousDay, type DateStr } from "./dates";
 import type { Role } from "./types";
 
 // A shift template. `key` is stable and stored in the DB.
@@ -12,6 +12,8 @@ export interface ShiftDef {
   short?: string;
   time: string;
   start: number; // start hour, used for ordering
+  /** Length in hours. With `start`, this is what makes overlap detectable. */
+  hours: number;
   role: Role;
 }
 
@@ -26,21 +28,21 @@ export const OVERNIGHT_SHIFT: ShiftDef = {
   key: "wd_night",
   label: "Overnight",
   time: "12 AM – 8 AM",
-  start: 0,
+  start: 0, hours: 8,
   role: "monitor",
 };
 
 // Monitors, weekday: three 8-hour shifts.
 export const WEEKDAY_SHIFTS: ShiftDef[] = [
   OVERNIGHT_SHIFT,
-  { key: "wd_day", label: "Day", time: "8 AM – 4 PM", start: 8, role: "monitor" },
-  { key: "wd_eve", label: "Evening", time: "4 PM – 12 AM", start: 16, role: "monitor" },
+  { key: "wd_day", label: "Day", time: "8 AM – 4 PM", start: 8, hours: 8, role: "monitor" },
+  { key: "wd_eve", label: "Evening", time: "4 PM – 12 AM", start: 16, hours: 8, role: "monitor" },
 ];
 
 // Monitors, weekend & holidays: two 12-hour shifts.
 export const WEEKEND_SHIFTS: ShiftDef[] = [
-  { key: "we_day", label: "Day (12h)", time: "8 AM – 8 PM", start: 8, role: "monitor" },
-  { key: "we_night", label: "Night (12h)", time: "8 PM – 8 AM", start: 20, role: "monitor" },
+  { key: "we_day", label: "Day (12h)", time: "8 AM – 8 PM", start: 8, hours: 12, role: "monitor" },
+  { key: "we_night", label: "Night (12h)", time: "8 PM – 8 AM", start: 20, hours: 12, role: "monitor" },
 ];
 
 // Perfusionists run the same two 12-hour shifts every day of the week —
@@ -51,7 +53,7 @@ export const PERFUSIONIST_SHIFTS: ShiftDef[] = [
     label: "Perfusion Day",
     short: "Perf Day",
     time: "8 AM – 8 PM",
-    start: 8,
+    start: 8, hours: 12,
     role: "perfusionist",
   },
   {
@@ -59,7 +61,7 @@ export const PERFUSIONIST_SHIFTS: ShiftDef[] = [
     label: "Perfusion Night",
     short: "Perf Night",
     time: "8 PM – 8 AM",
-    start: 20,
+    start: 20, hours: 12,
     role: "perfusionist",
   },
 ];
@@ -81,6 +83,43 @@ export function shiftByKey(key: string): ShiftDef | undefined {
 /** Which role a stored shift key belongs to. Unknown keys read as monitor. */
 export function roleOfShift(key: string): Role {
   return SHIFT_BY_KEY[key]?.role ?? "monitor";
+}
+
+/**
+ * Days since the epoch, computed in UTC so it never shifts under DST. Only used
+ * as a stable ordinal for turning a date + shift into a comparable interval.
+ */
+function dayIndex(d: DateStr): number {
+  const { y, m, day } = parseDate(d);
+  return Math.floor(Date.UTC(y, m - 1, day) / 86_400_000);
+}
+
+/**
+ * A shift as an absolute [start, end) interval in hours. Night shifts run past
+ * midnight, so the end can land in the following day — which is exactly what
+ * makes an 8 PM – 8 AM shift collide with the next morning's overnight.
+ */
+export function shiftInterval(
+  date: DateStr,
+  shiftKey: string,
+): { start: number; end: number } | null {
+  const def = SHIFT_BY_KEY[shiftKey];
+  if (!def) return null;
+  const base = dayIndex(date) * 24 + def.start;
+  return { start: base, end: base + def.hours };
+}
+
+/** True when two dated shifts cover any of the same clock time. */
+export function shiftsOverlap(
+  aDate: DateStr,
+  aKey: string,
+  bDate: DateStr,
+  bKey: string,
+): boolean {
+  const a = shiftInterval(aDate, aKey);
+  const b = shiftInterval(bDate, bKey);
+  if (!a || !b) return false;
+  return a.start < b.end && b.start < a.end;
 }
 
 /** True when a date uses the weekend/holiday 2-shift monitor schedule. */

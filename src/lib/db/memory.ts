@@ -211,6 +211,10 @@ export const memoryRepo: Repo = {
     store().scheduleMeta.set(month, { month, status, updatedAt: nowIso() });
   },
 
+  async getSwap(id: string) {
+    return store().swaps.get(id) ?? null;
+  },
+
   async listSwaps(month: MonthStr) {
     return [...store().swaps.values()]
       .filter((s) => s.month === month)

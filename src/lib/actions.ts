@@ -15,9 +15,11 @@ import {
   setPersonSession,
 } from "./auth";
 import { generateSchedule } from "./scheduler";
+import { optimizeSchedule } from "./optimizer";
 import { mergedHolidays } from "./holidays";
 import { shiftsForDate } from "./shifts";
-import { daysInMonth, type DateStr, type MonthStr } from "./dates";
+import { checkSwapAcceptance } from "./swapRules";
+import { daysInMonth, shiftMonth, type DateStr, type MonthStr } from "./dates";
 import { isRole, type Preference, type Role, type SwapRole } from "./types";
 
 async function requireAdmin() {
@@ -204,6 +206,14 @@ export async function setPersonActive(formData: FormData) {
 export async function generateScheduleAction(input: {
   month: MonthStr;
   assignBackups: boolean;
+  /**
+   * "fast" is the one-pass greedy. "optimized" keeps trading assignments around
+   * for a few seconds looking for a better fit — same constraints, better
+   * answer, and it never fills fewer shifts.
+   */
+  mode?: "fast" | "optimized";
+  /** Seconds the optimizer may spend. Ignored by the fast mode. */
+  effortSeconds?: number;
 }) {
   await requireAdmin();
   const repo = getRepo();
@@ -214,7 +224,7 @@ export async function generateScheduleAction(input: {
     repo.listPeople(),
   ]);
   const maxByPerson = new Map(personMonths.map((m) => [m.personId, m.maxShifts]));
-  const { assignments, stats } = generateSchedule({
+  const shared = {
     month: input.month,
     holidays: mergedHolidays(input.month, holidayList).set,
     availability,
@@ -222,11 +232,23 @@ export async function generateScheduleAction(input: {
     assignBackups: input.assignBackups,
     // Someone switched to inactive keeps their history but stays out of new drafts.
     eligible: new Set(people.filter((p) => p.active).map((p) => p.id)),
-  });
-  await repo.replaceAssignments(input.month, assignments);
+  };
+
+  const optimizedResult =
+    input.mode === "optimized"
+      ? optimizeSchedule({
+          ...shared,
+          // Clamped: the action still has to return inside the request timeout.
+          timeBudgetMs: Math.min(Math.max(input.effortSeconds ?? 5, 1), 20) * 1000,
+          preferenceWeight: 0.7,
+        })
+      : null;
+  const result = optimizedResult ?? generateSchedule(shared);
+
+  await repo.replaceAssignments(input.month, result.assignments);
   await repo.setScheduleStatus(input.month, "draft");
   revalidatePath("/admin/schedule");
-  return stats;
+  return { ...result.stats, quality: optimizedResult?.quality ?? null };
 }
 
 export async function assignSlot(input: {
@@ -285,12 +307,56 @@ export async function createSwapRequest(input: {
   return { ok: true };
 }
 
-export async function acceptSwapRequest(input: { swapId: string }) {
+/**
+ * Picking up a shift off the swap board.
+ *
+ * Validated here rather than only in the UI, because this is a server action —
+ * anything the client can call, it can call with whatever arguments it likes.
+ * `acknowledgeWarnings` carries the answer to the "take it anyway?" prompt; it
+ * can wave through overlaps but never a block.
+ */
+export async function acceptSwapRequest(input: {
+  swapId: string;
+  acknowledgeWarnings?: boolean;
+}) {
   const session = await getPersonSession();
   if (!session) throw new Error("Not signed in");
-  await getRepo().acceptSwap(input.swapId, session.id);
+  const repo = getRepo();
+
+  const swap = await repo.getSwap(input.swapId);
+  if (!swap || swap.status !== "open") {
+    return { ok: false as const, blocks: ["That shift is no longer available."], warnings: [] };
+  }
+  const acceptor = await repo.getPerson(session.id);
+  if (!acceptor) throw new Error("Not signed in");
+
+  // The neighbouring months matter: a night shift starting on the last day of
+  // one month runs into the first morning of the next.
+  const [thisMonth, prev, next] = await Promise.all([
+    repo.getAssignments(swap.month),
+    repo.getAssignments(shiftMonth(swap.month, -1)),
+    repo.getAssignments(shiftMonth(swap.month, 1)),
+  ]);
+  const assignment = thisMonth.find((a) => a.id === swap.assignmentId);
+  if (!assignment) {
+    return { ok: false as const, blocks: ["That shift no longer exists."], warnings: [] };
+  }
+
+  const { blocks, warnings } = checkSwapAcceptance({
+    acceptor,
+    assignment,
+    role: swap.role,
+    otherAssignments: [...thisMonth, ...prev, ...next],
+  });
+
+  if (blocks.length) return { ok: false as const, blocks, warnings };
+  if (warnings.length && !input.acknowledgeWarnings) {
+    return { ok: false as const, needsConfirm: true, blocks: [], warnings };
+  }
+
+  await repo.acceptSwap(input.swapId, session.id);
   revalidatePath("/schedule");
-  return { ok: true };
+  return { ok: true as const, blocks: [], warnings };
 }
 
 export async function cancelSwapRequest(input: { swapId: string }) {

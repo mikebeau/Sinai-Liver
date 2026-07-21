@@ -8,10 +8,12 @@ import {
   prettyDate,
   weekdayName,
   monthLabel,
+  shiftMonth,
   type MonthStr,
 } from "@/lib/dates";
 import { chipLabel, roleOfShift, shiftByKey } from "@/lib/shifts";
 import { mergedHolidays } from "@/lib/holidays";
+import { checkSwapAcceptance } from "@/lib/swapRules";
 import { MonthNav } from "@/components/MonthNav";
 import { PageHeader } from "@/components/PageHeader";
 import { HelpTip } from "@/components/HelpTip";
@@ -31,12 +33,16 @@ export default async function SchedulePage({
   const month: MonthStr = monthParam ?? currentMonth();
 
   const repo = getRepo();
-  const [assignments, people, holidays, meta, swaps] = await Promise.all([
+  const [assignments, people, holidays, meta, swaps, prevMonth, nextMonth] = await Promise.all([
     repo.getAssignments(month),
     repo.listPeople(),
     repo.listHolidays(),
     repo.getScheduleMeta(month),
     repo.listSwaps(month),
+    // Neighbouring months so an overlap warning can see a night shift that
+    // started on the last day of the month before.
+    repo.getAssignments(shiftMonth(month, -1)),
+    repo.getAssignments(shiftMonth(month, 1)),
   ]);
 
   const nameOf = new Map(people.map((p) => [p.id, p.name]));
@@ -85,10 +91,24 @@ export default async function SchedulePage({
     }
   }
 
+  // Eligibility is worked out here with the same function the server action
+  // enforces, so what the page greys out matches what a click would refuse.
+  const me = session ? people.find((p) => p.id === session.id) ?? null : null;
+  const allAssignments = [...assignments, ...prevMonth, ...nextMonth];
+
   const openSwaps: OpenSwap[] = swaps
     .filter((s) => s.status === "open")
     .map((s) => {
       const a = assignmentById.get(s.assignmentId);
+      const check =
+        me && a
+          ? checkSwapAcceptance({
+              acceptor: me,
+              assignment: a,
+              role: s.role,
+              otherAssignments: allAssignments,
+            })
+          : { blocks: [], warnings: [] };
       return {
         swapId: s.id,
         assignmentId: s.assignmentId,
@@ -99,6 +119,8 @@ export default async function SchedulePage({
         fromId: s.fromId,
         fromName: nameOf.get(s.fromId) ?? "Someone",
         note: s.note,
+        blockedReason: check.blocks[0] ?? null,
+        warnings: check.warnings,
       };
     });
 

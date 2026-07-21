@@ -66,11 +66,16 @@ async function seed(req: Request) {
     eligible: new Set(people.filter((p) => p.active).map((p) => p.id)),
   });
   await repo.replaceAssignments(month, assignments);
-  await repo.setScheduleStatus(month, "draft");
+  // The schedule page hides everything until a month is published, so seeding
+  // as a draft leaves nothing to look at. `?publish=1` makes the seeded month
+  // visible the way the team would see it.
+  const publish = new URL(req.url).searchParams.get("publish") === "1";
+  await repo.setScheduleStatus(month, publish ? "published" : "draft");
 
   return NextResponse.json({
     ok: true,
     month,
+    published: publish,
     peopleSeeded: DEMO_PEOPLE.length,
     totalSlots: stats.totalSlots,
     filledPrimary: stats.filledPrimary,

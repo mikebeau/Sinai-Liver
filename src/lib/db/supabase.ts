@@ -286,6 +286,13 @@ export function createSupabaseRepo(url: string, serviceKey: string): Repo {
       );
     },
 
+    async getSwap(id: string) {
+      const data = await requireOk(
+        db.from("swaps").select("*").eq("id", id).maybeSingle(),
+      );
+      return data ? toSwap(data) : null;
+    },
+
     async listSwaps(month: MonthStr) {
       const data = await requireOk(
         db.from("swaps").select("*").eq("month", month).order("created_at", { ascending: false }),

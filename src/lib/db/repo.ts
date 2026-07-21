@@ -66,6 +66,7 @@ export interface Repo {
 
   // Swaps
   listSwaps(month: MonthStr): Promise<SwapRequest[]>;
+  getSwap(id: string): Promise<SwapRequest | null>;
   createSwap(input: {
     month: MonthStr;
     assignmentId: string;

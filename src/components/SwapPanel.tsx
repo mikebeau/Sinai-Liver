@@ -28,6 +28,10 @@ export interface OpenSwap {
   fromId: string;
   fromName: string;
   note: string;
+  /** Set when this person may not take the shift at all; shown instead of the button. */
+  blockedReason: string | null;
+  /** Overlaps worth confirming before taking it. */
+  warnings: string[];
 }
 
 export function SwapPanel({
@@ -45,6 +49,8 @@ export function SwapPanel({
   const [busy, setBusy] = useState<string | null>(null);
   const [offering, setOffering] = useState<string | null>(null);
   const [note, setNote] = useState("");
+  const [confirming, setConfirming] = useState<{ swap: OpenSwap; warnings: string[] } | null>(null);
+  const [refused, setRefused] = useState<{ swapId: string; message: string } | null>(null);
 
   const offeredKeys = new Set(
     openSwaps
@@ -70,11 +76,22 @@ export function SwapPanel({
     }
   }
 
-  async function take(swap: OpenSwap) {
+  // The server re-checks and can still refuse — this reports whatever it says
+  // rather than assuming the click succeeded.
+  async function take(swap: OpenSwap, acknowledgeWarnings = false) {
     setBusy(swap.swapId);
+    setRefused(null);
     try {
-      await acceptSwapRequest({ swapId: swap.swapId });
-      router.refresh();
+      const res = await acceptSwapRequest({ swapId: swap.swapId, acknowledgeWarnings });
+      if (res.ok) {
+        setConfirming(null);
+        router.refresh();
+      } else if (res.needsConfirm) {
+        setConfirming({ swap, warnings: res.warnings });
+      } else {
+        setConfirming(null);
+        setRefused({ swapId: swap.swapId, message: res.blocks[0] ?? "That didn't work." });
+      }
     } finally {
       setBusy(null);
     }
@@ -195,14 +212,49 @@ export function SwapPanel({
                       >
                         {busy === s.swapId ? "…" : "Cancel request"}
                       </button>
+                    ) : s.blockedReason ? (
+                      <p className="rounded-md bg-slate-50 px-2 py-1.5 text-xs text-slate-500">
+                        {s.blockedReason}
+                      </p>
+                    ) : confirming?.swap.swapId === s.swapId ? (
+                      <div className="rounded-md border border-amber-200 bg-amber-50 p-2">
+                        <p className="text-xs font-medium text-amber-900">
+                          This overlaps a shift you already have.
+                        </p>
+                        <ul className="mt-1 space-y-0.5 text-xs text-amber-800">
+                          {confirming.warnings.map((w) => (
+                            <li key={w}>{w}</li>
+                          ))}
+                        </ul>
+                        <div className="mt-2 flex gap-2">
+                          <button
+                            onClick={() => setConfirming(null)}
+                            className="btn-ghost py-1 px-3 text-xs"
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            onClick={() => take(s, true)}
+                            disabled={busy === s.swapId}
+                            className="btn-primary py-1 px-3 text-xs"
+                          >
+                            {busy === s.swapId ? "…" : "Take it anyway"}
+                          </button>
+                        </div>
+                      </div>
                     ) : (
-                      <button
-                        onClick={() => take(s)}
-                        disabled={busy === s.swapId}
-                        className="btn-primary py-1 px-3 text-xs"
-                      >
-                        {busy === s.swapId ? "…" : "Take this shift"}
-                      </button>
+                      <>
+                        <button
+                          onClick={() => take(s)}
+                          disabled={busy === s.swapId}
+                          className="btn-primary py-1 px-3 text-xs"
+                        >
+                          {busy === s.swapId ? "…" : "Take this shift"}
+                        </button>
+                        {refused?.swapId === s.swapId && (
+                          <p className="mt-1.5 text-xs text-red-600">{refused.message}</p>
+                        )}
+                      </>
                     )}
                   </div>
                 </li>

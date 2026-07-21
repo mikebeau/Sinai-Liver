@@ -22,11 +22,15 @@ export default async function AdminAvailabilityPage({
   const month: MonthStr = monthParam ?? currentMonth();
 
   const repo = getRepo();
-  const [people, availability, holidays, personMonths] = await Promise.all([
+  const [people, availability, holidays, personMonths, assignments, meta] = await Promise.all([
     repo.listPeople(),
     repo.getAvailability(month),
     repo.listHolidays(),
     repo.listPersonMonths(month),
+    // Who is actually on the schedule — separate from who said they were free.
+    // A month imported from Excel has assignments and no availability at all.
+    repo.getAssignments(month),
+    repo.getScheduleMeta(month),
   ]);
 
   const nameOf = new Map(people.map((p) => [p.id, p.name]));
@@ -60,6 +64,12 @@ export default async function AdminAvailabilityPage({
   // Inactive people who answered anyway are still listed, so nothing is hidden.
   const inactiveResponders = people.filter((p) => !p.active && perPerson.has(p.id));
 
+  const assignedAt = new Map(
+    assignments.map((a) => [`${a.date}|${a.shiftKey}`, a]),
+  );
+  const staffed = assignments.filter((a) => a.primaryId).length;
+  const openSlots = assignments.length - staffed;
+
   const days = daysInMonth(month).map((date) => ({
     date,
     isHoliday: holidaySet.has(date),
@@ -71,6 +81,42 @@ export default async function AdminAvailabilityPage({
       <PageHeader eyebrow={`Coordinator · ${monthLabel(month)}`} title="Availability">
         <MonthNav month={month} basePath="/admin/availability" />
       </PageHeader>
+
+      {/* Where the schedule itself stands — requests are only half the picture. */}
+      {assignments.length > 0 && (
+        <section
+          className={`card mb-4 flex flex-wrap items-center gap-x-4 gap-y-2 p-3 ${
+            openSlots === 0 ? "border-teal-200 bg-teal-50/50" : "border-amber-200 bg-amber-50/50"
+          }`}
+        >
+          <h2 className="tabular flex items-center gap-1 font-semibold text-slate-900">
+            {openSlots === 0 ? (
+              <>All {staffed} shifts covered</>
+            ) : (
+              <>
+                {staffed} of {assignments.length} shifts covered
+              </>
+            )}
+            <HelpTip label="Covered versus requested">
+              Counts who is actually on the schedule, which is not the same as who
+              sent in a request. A month imported from Excel is fully covered with
+              no requests on file at all.
+            </HelpTip>
+          </h2>
+          {openSlots > 0 && (
+            <span className="badge bg-red-100 text-red-700">{openSlots} open</span>
+          )}
+          <span className="badge bg-slate-100 text-slate-600">
+            {meta.status === "published" ? "Published" : "Draft"}
+          </span>
+          <Link
+            href={`/admin/schedule?month=${month}`}
+            className="ml-auto text-sm text-teal-700 hover:underline"
+          >
+            Schedule →
+          </Link>
+        </section>
+      )}
 
       {/* Who has answered, and who still owes you one */}
       <section className="card p-4 mb-6">
@@ -210,8 +256,14 @@ export default async function AdminAvailabilityPage({
                     want: [],
                     flexible: [],
                   };
-                  const empty = bucket.want.length === 0 && bucket.flexible.length === 0;
+                  const noOffers = bucket.want.length === 0 && bucket.flexible.length === 0;
                   const perfusion = shift.role === "perfusionist";
+                  const booked = assignedAt.get(`${day.date}|${shift.key}`);
+                  const assignedName = booked?.primaryId
+                    ? nameOf.get(booked.primaryId) ?? "Unknown"
+                    : null;
+                  // Only red when the slot is both unstaffed and unwanted.
+                  const empty = noOffers && !assignedName;
                   return (
                     <div
                       key={shift.key}
@@ -220,9 +272,12 @@ export default async function AdminAvailabilityPage({
                       }`}
                     >
                       <div className="chip-label">{chipLabel(shift)}</div>
+                      {assignedName && (
+                        <div className="font-medium text-slate-800">{assignedName}</div>
+                      )}
                       {empty ? (
                         <div className="text-red-600">nobody</div>
-                      ) : (
+                      ) : noOffers ? null : (
                         <div className="mt-0.5 flex flex-wrap gap-1">
                           {bucket.want.map((n) => (
                             <span key={`w-${n}`} className="badge bg-green-100 text-green-800">
