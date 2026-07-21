@@ -1,29 +1,47 @@
 @import "tailwindcss";
 
-/* ---- Design tokens ---------------------------------------------------- */
+/* ---- Design tokens ----------------------------------------------------
+   A clinical palette: cool neutrals, one confident accent, and a fixed
+   meaning for every colour. Anything that isn't neutral is carrying
+   information — role, preference, or status — never decoration. */
 :root {
-  --background: #f6f8fa;
+  --canvas: #f1f5f9;
   --surface: #ffffff;
-  --foreground: #0f172a;
-  --muted: #64748b;
-  --border: #e2e8f0;
-  --brand: #0d9488; /* teal-600 */
-  --brand-dark: #0f766e;
-  --brand-soft: #ccfbf1;
+  --ink: #0b1220;
+  --ink-muted: #64748b;
+  --line: #e2e8f0;
 
-  /* preference colors */
+  /* Accent — actions and the current selection. */
+  --accent: #0f766e;
+  --accent-hover: #115e59;
+  --accent-soft: #ccfbf1;
+  --accent-ring: rgb(15 118 110 / 0.18);
+
+  /* Roles. Every shift is one of these two, everywhere in the app. */
+  --monitor: #0ea5e9;
+  --monitor-soft: #f0f9ff;
+  --perfusion: #8b5cf6;
+  --perfusion-soft: #f5f3ff;
+
+  /* Preferences on the availability grid. */
   --want: #16a34a;
   --want-soft: #dcfce7;
   --flexible: #d97706;
   --flexible-soft: #fef3c7;
-  --off: #f1f5f9;
+
+  /* Status. */
+  --danger: #dc2626;
+  --danger-soft: #fef2f2;
+  --today: #f59e0b;
 }
 
 @theme inline {
-  --color-background: var(--background);
+  --color-canvas: var(--canvas);
   --color-surface: var(--surface);
-  --color-foreground: var(--foreground);
-  --color-brand: var(--brand);
+  --color-ink: var(--ink);
+  --color-accent: var(--accent);
+  --color-monitor: var(--monitor);
+  --color-perfusion: var(--perfusion);
   --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto,
     Helvetica, Arial, sans-serif;
 }
@@ -33,44 +51,112 @@ html {
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
+  background: var(--canvas);
+  color: var(--ink);
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
 }
 
-/* ---- Small component helpers ----------------------------------------- */
+/* Dates, counts and shift times are read in columns — line the digits up. */
+.tabular {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum";
+}
+
+/* ---- Components -------------------------------------------------------- */
 @layer components {
   .card {
-    @apply bg-white rounded-xl border border-slate-200 shadow-sm;
+    @apply rounded-xl border border-slate-200 bg-white;
+    box-shadow: 0 1px 2px rgb(15 23 42 / 0.04);
   }
+
+  /* Small caps label above a heading. */
+  .eyebrow {
+    @apply text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-400;
+  }
+
   .btn,
   .btn-primary,
   .btn-ghost,
   .btn-danger {
-    @apply inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2
-      text-sm font-medium transition-colors disabled:opacity-50
-      disabled:cursor-not-allowed;
+    @apply inline-flex items-center justify-center gap-2 rounded-lg px-3.5 py-2
+      text-sm font-medium transition disabled:cursor-not-allowed
+      disabled:opacity-45;
+  }
+  .btn-primary,
+  .btn-ghost,
+  .btn-danger {
+    @apply focus-visible:outline-none focus-visible:ring-2;
+    --tw-ring-color: var(--accent-ring);
   }
   .btn-primary {
-    @apply bg-teal-600 text-white hover:bg-teal-700;
+    background: var(--accent);
+    @apply text-white;
+  }
+  .btn-primary:not(:disabled):hover {
+    background: var(--accent-hover);
   }
   .btn-ghost {
-    @apply bg-white text-slate-700 border border-slate-300 hover:bg-slate-50;
+    @apply border border-slate-300 bg-white text-slate-700;
+  }
+  .btn-ghost:not(:disabled):hover {
+    @apply border-slate-400 bg-slate-50;
   }
   .btn-danger {
-    @apply bg-white text-red-600 border border-red-200 hover:bg-red-50;
+    @apply border border-red-200 bg-white text-red-600 hover:bg-red-50;
   }
-  .input {
-    @apply w-full rounded-lg border border-slate-300 px-3 py-2 text-sm
-      outline-none focus:border-teal-500 focus:ring-2 focus:ring-teal-100;
+
+  .input,
+  .select {
+    @apply w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm
+      text-slate-900 outline-none transition;
+  }
+  .input:focus,
+  .select:focus {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent-ring);
   }
   .label {
-    @apply block text-sm font-medium text-slate-700 mb-1;
+    @apply mb-1 block text-sm font-medium text-slate-700;
   }
   .badge {
-    @apply inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium;
+    @apply inline-flex items-center rounded-md px-1.5 py-0.5 text-xs font-medium;
   }
+
+  /* Shift chips carry a coloured left rail rather than a full border, so a
+     dense calendar cell reads as a stack of shifts rather than nested boxes. */
+  .chip {
+    @apply flex w-full flex-col rounded-r-md border-l-[3px] px-1.5 py-1
+      text-left text-[11px] leading-tight transition;
+  }
+  .chip-monitor {
+    border-left-color: var(--monitor);
+    background: var(--monitor-soft);
+  }
+  .chip-perfusion {
+    border-left-color: var(--perfusion);
+    background: var(--perfusion-soft);
+  }
+  .chip-open {
+    border-left-color: var(--danger);
+    background: var(--danger-soft);
+  }
+  .chip-label {
+    @apply truncate text-[10px] font-semibold uppercase tracking-wide opacity-60;
+  }
+}
+
+/* ---- Today ------------------------------------------------------------
+   Applied after hydration by <TodayMarker>, so it always reflects the
+   viewer's own timezone rather than the server's. */
+.is-today {
+  border-color: var(--today) !important;
+  box-shadow: 0 0 0 1px var(--today);
+}
+.is-today .day-number {
+  background: var(--today);
+  @apply text-white;
 }
 
 /* Prevent accidental text selection while drag-painting the grid. */
@@ -85,5 +171,9 @@ body {
   }
   body {
     background: #fff;
+  }
+  .card {
+    border: none;
+    box-shadow: none;
   }
 }

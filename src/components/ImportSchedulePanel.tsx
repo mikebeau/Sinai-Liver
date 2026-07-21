@@ -3,6 +3,7 @@
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { monthLabel, prettyDate } from "@/lib/dates";
+import { HelpTip } from "@/components/HelpTip";
 
 // Coordinator upload for a completed-schedule workbook. Two steps on purpose:
 // the file is read once to show what would change, and only sent a second time
@@ -83,13 +84,14 @@ export function ImportSchedulePanel() {
 
   return (
     <div className="card p-5">
-      <h2 className="font-semibold text-slate-800">Completed schedule</h2>
-      <p className="mt-1 text-sm text-slate-600">
-        Upload the team&apos;s schedule workbook (the one with a tab per month, named like{" "}
-        <code className="text-xs">8-2026</code>). Monitor and perfusionist rows are both
-        read, and anyone new is created as a person with the matching role. Each month
-        you import replaces that month&apos;s schedule on the site.
-      </p>
+      <h2 className="flex items-center gap-1 font-semibold text-slate-900">
+        Completed schedule
+        <HelpTip label="What this import does">
+          Reads the team&apos;s schedule workbook — monitor and perfusionist rows
+          both — and creates anyone new with the matching role. Each month you
+          import replaces that month on the site.
+        </HelpTip>
+      </h2>
 
       <div className="mt-4 space-y-4">
         <div>
@@ -112,9 +114,13 @@ export function ImportSchedulePanel() {
         </div>
 
         <div>
-          <label htmlFor="schedule-months" className="label">
-            Months to import <span className="font-normal text-slate-400">(optional)</span>
-          </label>
+          <span className="label flex items-center gap-1">
+            <label htmlFor="schedule-months">Months</label>
+            <HelpTip label="Limiting which months import">
+              Comma-separated, like <code>2026-07, 2026-08</code>. Leave blank to
+              import every month tab in the file.
+            </HelpTip>
+          </span>
           <input
             id="schedule-months"
             value={monthFilter}
@@ -122,7 +128,7 @@ export function ImportSchedulePanel() {
               setMonthFilter(e.target.value);
               reset();
             }}
-            placeholder="2026-07, 2026-08 — leave blank for every month in the file"
+            placeholder="All months"
             className="input"
           />
         </div>
@@ -135,17 +141,24 @@ export function ImportSchedulePanel() {
               onChange={(e) => setPublish(e.target.checked)}
               className="h-4 w-4"
             />
-            Publish straight away
+            Publish now
           </label>
-          <label className="flex items-center gap-2">
-            <input
-              type="checkbox"
-              checked={markHolidays}
-              onChange={(e) => setMarkHolidays(e.target.checked)}
-              className="h-4 w-4"
-            />
-            Mark 12-hour weekdays as holidays
-          </label>
+          <span className="flex items-center gap-1.5">
+            <label className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={markHolidays}
+                onChange={(e) => setMarkHolidays(e.target.checked)}
+                className="h-4 w-4"
+              />
+              Mark 12-hour weekdays as holidays
+            </label>
+            <HelpTip label="What this option does">
+              A weekday typed with 12-hour shifts is almost always a holiday. Ticking
+              this records those dates so availability grids match the schedule.
+              Untick it if the workbook has one-off coverage changes instead.
+            </HelpTip>
+          </span>
         </div>
 
         <div className="flex flex-wrap gap-3">
@@ -196,9 +209,9 @@ function MonthSummary({ result, pending }: { result: MonthResult; pending: boole
         {monthLabel(result.month)}{" "}
         <span className="font-normal text-slate-400">· tab {result.sheetName}</span>
       </div>
-      <ul className="mt-1 space-y-0.5 text-slate-700">
+      <ul className="tabular mt-1 space-y-0.5 text-slate-600">
         <li>
-          {result.shiftCount} shifts across {result.filledDays} days —{" "}
+          {result.shiftCount} shifts over {result.filledDays} days —{" "}
           {result.monitorShiftCount} monitor, {result.perfusionistShiftCount} perfusion
         </li>
         {result.namesByRole.monitor.length > 0 && (

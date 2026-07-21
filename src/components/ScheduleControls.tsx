@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { generateScheduleAction } from "@/lib/actions";
 import type { MonthStr } from "@/lib/dates";
+import { HelpTip } from "@/components/HelpTip";
 
 export function ScheduleControls({
   month,
@@ -44,39 +45,43 @@ export function ScheduleControls({
   }
 
   return (
-    <div className="card p-4">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h2 className="font-semibold text-slate-800">Auto-generate</h2>
-          <p className="text-sm text-slate-600">
-            Builds a fair draft from everyone&apos;s availability.
-          </p>
-        </div>
-        <div className="flex items-center gap-4">
-          <label className="flex items-center gap-2 text-sm text-slate-700">
-            <input
-              type="checkbox"
-              checked={assignBackups}
-              onChange={(e) => setAssignBackups(e.target.checked)}
-              className="h-4 w-4"
-            />
-            Also assign backups
-          </label>
-          <button onClick={onGenerate} disabled={loading} className="btn-primary">
-            {loading ? "Generating…" : hasDraft ? "Re-generate draft" : "Generate draft"}
-          </button>
-        </div>
-      </div>
+    <div className="card flex flex-wrap items-center gap-x-4 gap-y-3 p-3">
+      <h2 className="flex items-center gap-1 font-semibold text-slate-900">
+        Auto-generate
+        <HelpTip label="What generating does">
+          Builds a fresh draft from everyone&apos;s availability — monitors and
+          perfusionists together. It prefers shifts people wanted, respects each
+          person&apos;s monthly max, and never books anyone twice in a day. Running
+          it again discards any hand edits.
+        </HelpTip>
+      </h2>
+
+      <span className="flex items-center gap-1.5 text-sm text-slate-600">
+        <label className="flex items-center gap-2">
+          <input
+            type="checkbox"
+            checked={assignBackups}
+            onChange={(e) => setAssignBackups(e.target.checked)}
+            className="h-4 w-4"
+          />
+          Backups
+        </label>
+        <HelpTip label="What backups are">
+          A second person per shift who can step in. They&apos;re not counted
+          against anyone&apos;s monthly max.
+        </HelpTip>
+      </span>
+
+      <button onClick={onGenerate} disabled={loading} className="btn-primary ml-auto py-1.5">
+        {loading ? "Generating…" : hasDraft ? "Re-generate" : "Generate draft"}
+      </button>
+
       {stats && (
-        <div className="mt-3 text-sm text-slate-700 bg-slate-50 rounded-lg px-3 py-2">
-          Filled <strong>{stats.filledPrimary}</strong> of{" "}
-          <strong>{stats.totalSlots}</strong> shifts
-          {stats.filledBackup > 0 && <> · {stats.filledBackup} backups assigned</>}
+        <div className="tabular w-full rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-700">
+          {stats.filledPrimary}/{stats.totalSlots} filled
+          {stats.filledBackup > 0 && <> · {stats.filledBackup} backups</>}
           {stats.unfilled.length > 0 && (
-            <span className="text-red-600">
-              {" "}
-              · {stats.unfilled.length} still need someone
-            </span>
+            <span className="text-red-600"> · {stats.unfilled.length} open</span>
           )}
         </div>
       )}

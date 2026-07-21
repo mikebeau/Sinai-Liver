@@ -9,8 +9,9 @@ Replaces the "email around an Excel sheet and merge it by hand" workflow.
 
 ## Features
 
-- **Name-only sign-in** — no passwords. You pick whether you sign up as a
-  **monitor**, a **perfusionist**, or both; each role gets its own grid.
+- **Name-only sign-in** — no passwords. Pick your name from the roster, or say
+  you're new and choose whether you work as a **monitor**, a **perfusionist**,
+  or both. Each role gets its own grid.
 - **Month-calendar availability** — a Monday-first calendar where you paint each
   shift box **Want** (green, first choice), **Flexible** (amber, could do), or
   leave it **Unavailable** (red). Click-and-drag to paint; click again with the
@@ -38,7 +39,7 @@ Replaces the "email around an Excel sheet and merge it by hand" workflow.
   double-booking warnings.
 - **Backups** — optionally assign a second person per shift who can step in.
 - **Publish & share** — publish a month, then everyone can view it as a
-  calendar, print it, or download it as CSV.
+  calendar, print it, or download it as CSV. Today is always highlighted.
 - **Swaps** — give away or pick up a shift in a couple of taps.
 - **Excel import** — upload the team's existing spreadsheets instead of retyping
   them. A monitor can drop in their filled-in monthly request form (red =

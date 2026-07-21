@@ -2,10 +2,13 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { isAdmin } from "@/lib/auth";
 import { getRepo } from "@/lib/db";
-import { currentMonth, daysInMonth, prettyDate, type MonthStr } from "@/lib/dates";
+import { currentMonth, daysInMonth, monthLabel, prettyDate, type MonthStr } from "@/lib/dates";
 import { mergedHolidays } from "@/lib/holidays";
-import { allShiftsForDate, roleOfShift } from "@/lib/shifts";
+import { allShiftsForDate, chipLabel, roleOfShift } from "@/lib/shifts";
 import { MonthNav } from "@/components/MonthNav";
+import { PageHeader } from "@/components/PageHeader";
+import { HelpTip } from "@/components/HelpTip";
+import { RoleLegend } from "@/components/RoleLegend";
 import { setMaxShiftsAdmin } from "@/lib/actions";
 import { ROLE_LABELS, ROLES, type Role } from "@/lib/types";
 
@@ -65,26 +68,30 @@ export default async function AdminAvailabilityPage({
 
   return (
     <div className="max-w-5xl mx-auto px-4 py-8">
-      <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
-        <h1 className="text-2xl font-bold text-slate-900">Availability overview</h1>
+      <PageHeader eyebrow={`Coordinator · ${monthLabel(month)}`} title="Availability">
         <MonthNav month={month} basePath="/admin/availability" />
-      </div>
+      </PageHeader>
 
       {/* Who has answered, and who still owes you one */}
       <section className="card p-4 mb-6">
-        <div className="flex flex-wrap items-baseline justify-between gap-2 mb-3">
-          <h2 className="font-semibold text-slate-800">
-            Responses: {responded.length} of {active.length} active
+        <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+          <h2 className="tabular font-semibold text-slate-900">
+            {responded.length} of {active.length} responded
           </h2>
           <Link href="/admin/people" className="text-sm text-teal-700 hover:underline">
-            Manage people →
+            People →
           </Link>
         </div>
 
         {waiting.length > 0 && (
           <div className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2">
-            <p className="text-sm font-medium text-amber-800">
-              Still waiting on {waiting.length}:
+            <p className="flex items-center gap-1 text-sm font-medium text-amber-800">
+              Waiting on {waiting.length}
+              <HelpTip label="Who this list shows">
+                Active people with nothing saved for this month. Inactive people are
+                left out — switch someone inactive on the People page if they&apos;re
+                off the rota.
+              </HelpTip>
             </p>
             <div className="mt-1.5 flex flex-wrap gap-1.5">
               {waiting.map((p) => (
@@ -102,14 +109,14 @@ export default async function AdminAvailabilityPage({
 
         {active.length === 0 ? (
           <p className="text-sm text-slate-500">
-            Nobody is on the rota yet.{" "}
+            Nobody on the rota yet —{" "}
             <Link href="/admin/people" className="text-teal-700 underline">
-              Add people
-            </Link>{" "}
-            to get started.
+              add people
+            </Link>
+            .
           </p>
         ) : responded.length === 0 ? (
-          <p className="text-sm text-slate-500">No availability entered for this month yet.</p>
+          <p className="text-sm text-slate-500">Nothing entered yet.</p>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
@@ -176,12 +183,17 @@ export default async function AdminAvailabilityPage({
 
       {/* Coverage per slot */}
       <section className="card p-4">
-        <h2 className="font-semibold text-slate-800 mb-1">Coverage by shift</h2>
-        <p className="text-xs text-slate-500 mb-3">
-          <span className="font-medium text-green-700">Green</span> = wants it,{" "}
-          <span className="font-medium text-amber-700">amber</span> = flexible. Red
-          means nobody is available. Perfusion shifts are shaded blue.
-        </p>
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <h2 className="flex items-center gap-1 font-semibold text-slate-900">
+            Coverage
+            <HelpTip label="Reading the coverage grid">
+              Green means someone wants that shift, amber means they&apos;ll take it
+              if needed. A red cell has nobody available at all — chase those before
+              generating.
+            </HelpTip>
+          </h2>
+          <RoleLegend showOpen />
+        </div>
         <div className="space-y-2">
           {days.map((day) => (
             <div key={day.date} className="grid grid-cols-[5rem_1fr] items-start gap-2">
@@ -203,21 +215,13 @@ export default async function AdminAvailabilityPage({
                   return (
                     <div
                       key={shift.key}
-                      className={`rounded-md border px-2 py-1.5 text-xs ${
-                        empty
-                          ? "border-red-200 bg-red-50"
-                          : perfusion
-                            ? "border-sky-200 bg-sky-50"
-                            : "border-slate-200 bg-white"
+                      className={`chip !rounded-md ${
+                        empty ? "chip-open" : perfusion ? "chip-perfusion" : "chip-monitor"
                       }`}
                     >
-                      <div
-                        className={`font-semibold ${perfusion ? "text-sky-700" : "text-slate-600"}`}
-                      >
-                        {shift.label}
-                      </div>
+                      <div className="chip-label">{chipLabel(shift)}</div>
                       {empty ? (
-                        <div className="text-red-600">No one available</div>
+                        <div className="text-red-600">nobody</div>
                       ) : (
                         <div className="mt-0.5 flex flex-wrap gap-1">
                           {bucket.want.map((n) => (

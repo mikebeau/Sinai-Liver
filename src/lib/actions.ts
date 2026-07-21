@@ -50,9 +50,25 @@ function rolesFromForm(formData: FormData): Role[] {
 }
 
 export async function signIn(formData: FormData) {
+  const repo = getRepo();
+  const personId = String(formData.get("personId") ?? "");
+
+  // Returning people are picked from the roster by id, so a typo can't create a
+  // duplicate. Only someone new supplies a name and roles.
+  if (personId && personId !== "__new__") {
+    const existing = await repo.getPerson(personId);
+    if (existing) {
+      await setPersonSession({ id: existing.id, name: existing.name });
+      redirect("/availability");
+    }
+  }
+
   const name = String(formData.get("name") ?? "").trim();
-  if (!name) return;
-  const person = await getRepo().getOrCreatePerson(name, rolesFromForm(formData));
+  // A picked id that no longer exists (a wiped demo store, someone deleted)
+  // would otherwise leave the form doing nothing at all. Send them back to a
+  // freshly-rendered roster instead.
+  if (!name) redirect("/");
+  const person = await repo.getOrCreatePerson(name, rolesFromForm(formData));
   await setPersonSession({ id: person.id, name: person.name });
   redirect("/availability");
 }

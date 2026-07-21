@@ -5,9 +5,19 @@ import type { Role } from "./types";
 export interface ShiftDef {
   key: string;
   label: string;
+  /**
+   * Compact form for calendar chips, where a day cell is barely 100px wide.
+   * Falls back to `label` when the full name already fits.
+   */
+  short?: string;
   time: string;
   start: number; // start hour, used for ordering
   role: Role;
+}
+
+/** The label to show inside a calendar chip. */
+export function chipLabel(shift: Pick<ShiftDef, "label" | "short"> | undefined): string {
+  return shift?.short ?? shift?.label ?? "";
 }
 
 // The 8-hour overnight slot. It belongs to whichever day it starts on, and only
@@ -36,10 +46,18 @@ export const WEEKEND_SHIFTS: ShiftDef[] = [
 // Perfusionists run the same two 12-hour shifts every day of the week —
 // weekends and holidays included — so their coverage never changes shape.
 export const PERFUSIONIST_SHIFTS: ShiftDef[] = [
-  { key: "pf_day", label: "Perfusion Day", time: "8 AM – 8 PM", start: 8, role: "perfusionist" },
+  {
+    key: "pf_day",
+    label: "Perfusion Day",
+    short: "Perf Day",
+    time: "8 AM – 8 PM",
+    start: 8,
+    role: "perfusionist",
+  },
   {
     key: "pf_night",
     label: "Perfusion Night",
+    short: "Perf Night",
     time: "8 PM – 8 AM",
     start: 20,
     role: "perfusionist",

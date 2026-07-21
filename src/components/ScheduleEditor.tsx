@@ -6,6 +6,8 @@ import { isWeekend } from "@/lib/dates";
 import { roleOfShift } from "@/lib/shifts";
 import { ROLE_LABELS, type Role } from "@/lib/types";
 import { MonthCalendar } from "@/components/MonthCalendar";
+import { HelpTip } from "@/components/HelpTip";
+import { RoleLegend } from "@/components/RoleLegend";
 
 export interface EditorRow {
   assignmentId: string;
@@ -161,7 +163,14 @@ export function ScheduleEditor({
     <div className="space-y-6">
       {/* Workload summary */}
       <div className="card p-4">
-        <h2 className="font-semibold text-slate-800 mb-2">Workload</h2>
+        <h2 className="mb-2 flex items-center gap-1 font-semibold text-slate-900">
+          Workload
+          <HelpTip label="Reading the workload chips">
+            Primary shifts each person has this month, against their stated max.
+            Red means over. A “+n” is backup shifts, which don&apos;t count toward
+            the max.
+          </HelpTip>
+        </h2>
         {workload.primary.size === 0 ? (
           <p className="text-sm text-slate-500">No shifts assigned yet.</p>
         ) : (
@@ -189,10 +198,17 @@ export function ScheduleEditor({
 
       {/* Month overview — click a day to assign people */}
       <div className="card p-2 sm:p-4">
-        <p className="mb-2 px-1 text-xs text-slate-500">
-          Click a day to assign people. Shifts with no primary are shown in red.
-          Perfusion shifts are shaded blue.
-        </p>
+        <div className="mb-2 flex items-center justify-between gap-2 px-1">
+          <p className="flex items-center gap-1 text-xs text-slate-500">
+            Click a day to assign
+            <HelpTip label="Editing a day">
+              Opens that day&apos;s shifts below the calendar. Each dropdown lists
+              only people who hold that shift&apos;s role, sorted by how much they
+              wanted it. Changes save as you make them.
+            </HelpTip>
+          </p>
+          <RoleLegend showOpen showToday />
+        </div>
         <MonthCalendar
           days={grouped}
           cellClassName={(day) =>
@@ -207,26 +223,20 @@ export function ScheduleEditor({
                   key={row.assignmentId}
                   type="button"
                   onClick={() => setSelectedDate(day.date)}
-                  className={`rounded-md border px-1.5 py-1 text-left text-[11px] leading-tight transition-colors ${
-                    open
-                      ? "border-red-300 bg-red-50 hover:border-red-400"
-                      : perfusion
-                        ? "border-sky-200 bg-sky-50 hover:border-sky-400"
-                        : "border-slate-200 bg-white hover:border-teal-300"
+                  className={`chip hover:brightness-95 ${
+                    open ? "chip-open" : perfusion ? "chip-perfusion" : "chip-monitor"
                   }`}
                 >
-                  <div
-                    className={`font-semibold ${perfusion ? "text-sky-700" : "text-slate-500"}`}
+                  <span className="chip-label">{row.shiftLabel}</span>
+                  <span
+                    className={`truncate ${open ? "font-medium text-red-600" : "text-slate-800"}`}
                   >
-                    {row.shiftLabel}
-                  </div>
-                  <div className={open ? "font-medium text-red-600" : "text-slate-800"}>
-                    {row.primaryId ? nameOf.get(row.primaryId) ?? "Unknown" : "— open —"}
-                  </div>
+                    {row.primaryId ? nameOf.get(row.primaryId) ?? "Unknown" : "open"}
+                  </span>
                   {row.backupId && (
-                    <div className="truncate text-slate-400">
-                      bk: {nameOf.get(row.backupId) ?? "Unknown"}
-                    </div>
+                    <span className="truncate text-[10px] text-slate-400">
+                      {nameOf.get(row.backupId) ?? "Unknown"}
+                    </span>
                   )}
                 </button>
               );

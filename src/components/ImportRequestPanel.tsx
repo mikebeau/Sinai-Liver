@@ -2,12 +2,13 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { monthLabel, prettyDate } from "@/lib/dates";
-import type { MonthStr } from "@/lib/dates";
+import { monthLabel, prettyDate, type MonthStr } from "@/lib/dates";
+import { HelpTip } from "@/components/HelpTip";
+import { Modal } from "@/components/Modal";
 
 // Upload for a filled-in monthly request form. Monitors use it for their own
 // form; the coordinator's copy (`allowOtherPerson`) can file one for anyone.
-// Preview first, then apply — importing replaces that month's availability.
+// Preview first, then apply — importing replaces that month's answers.
 
 interface RequestResult {
   month: string;
@@ -43,10 +44,7 @@ export function ImportRequestPanel({
   const [done, setDone] = useState<RequestResult | null>(null);
 
   async function send(mode: "preview" | "apply") {
-    if (!file) {
-      setError("Choose your filled-in .xlsx form first.");
-      return;
-    }
+    if (!file) return;
     setBusy(true);
     setError(null);
     try {
@@ -70,125 +68,122 @@ export function ImportRequestPanel({
         setPreview(data);
       }
     } catch {
-      setError("Could not reach the server. Check your connection and try again.");
+      setError("Could not reach the server. Try again.");
     } finally {
       setBusy(false);
     }
   }
 
-  if (!open) {
-    return (
-      <button onClick={() => setOpen(true)} className="btn-ghost">
-        Upload Excel request form
-      </button>
-    );
-  }
-
   return (
-    <div className="card p-5">
-      <div className="flex items-start justify-between gap-4">
-        <div>
-          <h2 className="font-semibold text-slate-800">Upload a request form</h2>
-          <p className="mt-1 text-sm text-slate-600">
-            Take the monthly request spreadsheet you filled in — red for shifts you
-            can&apos;t work, green for the ones you want — and drop it here. It fills in
-            your <strong>monitor</strong> grid for {monthLabel(month)}. The form only
-            covers monitor shifts, so perfusion answers are left alone.
-          </p>
-        </div>
-        <button onClick={() => setOpen(false)} className="btn-ghost py-1">
-          Close
+    <>
+      <span className="inline-flex items-center gap-1">
+        <button type="button" onClick={() => setOpen(true)} className="btn-ghost px-2.5 py-1.5">
+          Excel
         </button>
-      </div>
+        <HelpTip label="What the Excel button does">
+          Upload the monthly request spreadsheet you filled in — red for shifts you
+          can&apos;t work, green for the ones you want — and it fills this grid in
+          for you.
+        </HelpTip>
+      </span>
 
-      <div className="mt-4 space-y-4">
-        {allowOtherPerson && (
+      <Modal open={open} onClose={() => setOpen(false)} title="Upload request form">
+        <div className="space-y-4">
+          {allowOtherPerson && (
+            <div>
+              <label htmlFor="request-name" className="label">
+                Whose request?
+              </label>
+              <input
+                id="request-name"
+                value={forName}
+                onChange={(e) => setForName(e.target.value)}
+                placeholder="Name"
+                className="input"
+              />
+            </div>
+          )}
+
           <div>
-            <label htmlFor="request-name" className="label">
-              Whose request is this?
-            </label>
+            <span className="label flex items-center gap-1">
+              <label htmlFor="request-file">Filled-in form (.xlsx)</label>
+              <HelpTip label="Which file to upload">
+                The monthly request spreadsheet with your colours filled in. Only
+                monitor shifts come from this form — perfusion answers are left
+                untouched.
+              </HelpTip>
+            </span>
             <input
-              id="request-name"
-              value={forName}
-              onChange={(e) => setForName(e.target.value)}
-              placeholder="Name as it should appear on the schedule"
-              className="input"
+              id="request-file"
+              type="file"
+              accept=".xlsx"
+              onChange={(e) => {
+                setFile(e.target.files?.[0] ?? null);
+                setPreview(null);
+                setDone(null);
+                setError(null);
+              }}
+              className="block w-full text-sm text-slate-700 file:mr-3 file:rounded-lg
+                file:border file:border-slate-300 file:bg-white file:px-3 file:py-1.5
+                file:text-sm file:font-medium file:text-slate-700 hover:file:bg-slate-50"
             />
           </div>
-        )}
 
-        <div>
-          <label htmlFor="request-file" className="label">
-            Filled-in form (.xlsx)
-          </label>
-          <input
-            id="request-file"
-            type="file"
-            accept=".xlsx"
-            onChange={(e) => {
-              setFile(e.target.files?.[0] ?? null);
-              setPreview(null);
-              setDone(null);
-              setError(null);
-            }}
-            className="block w-full text-sm text-slate-700 file:mr-3 file:rounded-lg
-              file:border file:border-slate-300 file:bg-white file:px-3 file:py-1.5
-              file:text-sm file:font-medium file:text-slate-700 hover:file:bg-slate-50"
-          />
-        </div>
-
-        <div className="flex flex-wrap gap-3">
-          <button onClick={() => send("preview")} disabled={busy || !file} className="btn-ghost">
-            {busy && !preview ? "Reading…" : "Check file"}
-          </button>
-          {preview && (
-            <button onClick={() => send("apply")} disabled={busy} className="btn-primary">
-              {busy ? "Saving…" : "Use these answers"}
-            </button>
+          {error && (
+            <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+              {error}
+            </p>
           )}
+
+          {done && (
+            <p className="rounded-lg border border-teal-200 bg-teal-50 px-3 py-2 text-sm text-teal-800">
+              Saved {done.personName} · {monthLabel(done.month)}
+            </p>
+          )}
+
+          {(preview ?? done) && <Summary result={(preview ?? done)!} pending={Boolean(preview)} />}
+
+          <div className="flex justify-end gap-2">
+            <button type="button" onClick={() => setOpen(false)} className="btn-ghost">
+              {done ? "Done" : "Cancel"}
+            </button>
+            {!done && (
+              <button
+                type="button"
+                onClick={() => send(preview ? "apply" : "preview")}
+                disabled={busy || !file}
+                className="btn-primary"
+              >
+                {busy ? "Working…" : preview ? "Use these answers" : "Check file"}
+              </button>
+            )}
+          </div>
         </div>
-      </div>
-
-      {error && (
-        <p className="mt-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
-          {error}
-        </p>
-      )}
-
-      {done && (
-        <div className="mt-4 rounded-lg border border-teal-200 bg-teal-50 px-3 py-2 text-sm text-teal-800">
-          Saved {done.personName}&apos;s monitor availability for {monthLabel(done.month)}.
-        </div>
-      )}
-
-      {(preview ?? done) && <Summary result={(preview ?? done)!} pending={Boolean(preview)} />}
-    </div>
+      </Modal>
+    </>
   );
 }
 
 function Summary({ result, pending }: { result: RequestResult; pending: boolean }) {
   return (
-    <div className="mt-3 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm">
-      <div className="font-semibold text-slate-800">
-        {result.personName} · {monthLabel(result.month)}{" "}
-        <span className="font-normal text-slate-400">· tab {result.sheetName}</span>
+    <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm">
+      <div className="font-medium text-slate-800">
+        {result.personName} · {monthLabel(result.month)}
       </div>
-      <ul className="mt-1 space-y-0.5 text-slate-700">
+      <ul className="tabular mt-1 space-y-0.5 text-slate-600">
         <li>
-          <span className="font-medium text-green-700">{result.wantCount} preferred</span> ·{" "}
-          <span className="font-medium text-amber-700">{result.flexibleCount} available</span> ·{" "}
-          {result.unavailableCount} marked unavailable
+          <span className="font-medium text-green-700">{result.wantCount}</span> want ·{" "}
+          <span className="font-medium text-amber-700">{result.flexibleCount}</span> flexible ·{" "}
+          {result.unavailableCount} unavailable
         </li>
-        {result.maxShifts !== null && <li>Maximum {result.maxShifts} shifts this month</li>}
+        {result.maxShifts !== null && <li>Max {result.maxShifts} shifts</li>}
         {result.detectedHolidays.length > 0 && (
           <li className="text-purple-700">
-            Holidays on the form: {result.detectedHolidays.map((d) => prettyDate(d)).join(", ")}
+            Holidays: {result.detectedHolidays.map((d) => prettyDate(d)).join(", ")}
           </li>
         )}
         {pending && result.existingCellCount > 0 && (
-          <li className="text-amber-700">
-            Replaces {result.existingCellCount} answers already saved for this month.
-          </li>
+          <li className="text-amber-700">Replaces {result.existingCellCount} saved answers.</li>
         )}
         {result.warnings.map((w) => (
           <li key={w} className="text-amber-700">

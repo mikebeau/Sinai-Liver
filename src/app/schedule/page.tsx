@@ -10,9 +10,12 @@ import {
   monthLabel,
   type MonthStr,
 } from "@/lib/dates";
-import { roleOfShift, shiftByKey } from "@/lib/shifts";
+import { chipLabel, roleOfShift, shiftByKey } from "@/lib/shifts";
 import { mergedHolidays } from "@/lib/holidays";
 import { MonthNav } from "@/components/MonthNav";
+import { PageHeader } from "@/components/PageHeader";
+import { HelpTip } from "@/components/HelpTip";
+import { RoleLegend } from "@/components/RoleLegend";
 import { MonthCalendar } from "@/components/MonthCalendar";
 import { PrintButton } from "@/components/PrintButton";
 import { SwapPanel, type MyShift, type OpenSwap } from "@/components/SwapPanel";
@@ -110,43 +113,35 @@ export default async function SchedulePage({
   }
 
   return (
-    <div className="max-w-4xl mx-auto px-4 py-8">
-      <div className="flex flex-wrap items-center justify-between gap-4 mb-6 no-print">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900">Master schedule</h1>
-          <p className="text-sm text-slate-600 mt-1">{monthLabel(month)}</p>
-        </div>
-        <MonthNav month={month} basePath="/schedule" />
+    <div className="mx-auto max-w-4xl px-4 py-8">
+      <div className="no-print">
+        <PageHeader eyebrow={monthLabel(month)} title="Master schedule">
+          <MonthNav month={month} basePath="/schedule" />
+        </PageHeader>
       </div>
 
       {!published ? (
-        <div className="card p-8 text-center text-slate-500">
-          The schedule for {monthLabel(month)}{" "}hasn&apos;t been published yet.
-          <div className="mt-2 text-sm">
-            Meanwhile, you can{" "}
-            <Link href={`/availability?month=${month}`} className="text-teal-700 underline">
-              enter your availability
-            </Link>
-            .
-          </div>
+        <div className="card px-6 py-12 text-center">
+          <p className="text-sm text-slate-500">Not published yet.</p>
+          <Link
+            href={`/availability?month=${month}`}
+            className="btn-primary mt-4"
+          >
+            Enter your availability
+          </Link>
         </div>
       ) : (
         <>
-          <div className="flex flex-wrap gap-3 mb-4 no-print text-sm">
+          <div className="no-print mb-4 flex flex-wrap items-center gap-2 text-sm">
             <a href={`/schedule/export?month=${month}`} className="btn-ghost py-1.5">
-              Download CSV
+              CSV
             </a>
             <PrintButton />
-            {hasPerfusionists && (
-              <span className="inline-flex items-center gap-1.5 py-1.5 text-slate-500">
-                <span className="h-3 w-3 rounded-sm border border-sky-300 bg-sky-50" />
-                Perfusion shifts
-              </span>
-            )}
+            <RoleLegend showPerfusion={hasPerfusionists} showToday />
           </div>
 
           {/* On-screen month overview */}
-          <div className="card p-2 sm:p-4 mb-8 no-print">
+          <div className="card no-print mb-8 p-2 sm:p-3">
             <MonthCalendar
               days={calendarDays}
               renderCell={(day) =>
@@ -159,34 +154,31 @@ export default async function SchedulePage({
                   return (
                     <div
                       key={a.id}
-                      className={`rounded-md border px-1.5 py-1 text-[11px] leading-tight ${
-                        open
-                          ? "border-red-300 bg-red-50"
-                          : perfusion
-                            ? "border-sky-200 bg-sky-50"
-                            : "border-slate-200 bg-white"
+                      className={`chip ${
+                        open ? "chip-open" : perfusion ? "chip-perfusion" : "chip-monitor"
                       }`}
+                      title={`${shift?.label} · ${shift?.time}`}
                     >
-                      <div
-                        className={`font-semibold ${perfusion ? "text-sky-700" : "text-slate-500"}`}
-                      >
-                        {shift?.label}
-                      </div>
-                      <div
-                        className={
+                      <span className="chip-label">{chipLabel(shift)}</span>
+                      <span
+                        className={`truncate ${
                           open
                             ? "font-medium text-red-600"
                             : mineP
                               ? "font-semibold text-teal-700"
                               : "text-slate-800"
-                        }
+                        }`}
                       >
-                        {a.primaryId ? nameOf.get(a.primaryId) ?? "Unknown" : "— open —"}
-                      </div>
+                        {a.primaryId ? nameOf.get(a.primaryId) ?? "Unknown" : "open"}
+                      </span>
                       {a.backupId && (
-                        <div className={`truncate ${mineB ? "font-medium text-teal-700" : "text-slate-400"}`}>
-                          bk: {nameOf.get(a.backupId) ?? "Unknown"}
-                        </div>
+                        <span
+                          className={`truncate text-[10px] ${
+                            mineB ? "font-medium text-teal-700" : "text-slate-400"
+                          }`}
+                        >
+                          {nameOf.get(a.backupId) ?? "Unknown"}
+                        </span>
                       )}
                     </div>
                   );
@@ -252,7 +244,13 @@ export default async function SchedulePage({
           </div>
 
           <div className="no-print">
-            <h2 className="text-lg font-semibold text-slate-800 mb-3">Swap or give away a shift</h2>
+            <h2 className="mb-3 flex items-center gap-1 text-base font-semibold text-slate-800">
+              Swaps
+              <HelpTip>
+                Offer one of your shifts to the team, or pick up one someone else
+                has offered. Accepting immediately reassigns the shift to you.
+              </HelpTip>
+            </h2>
             <SwapPanel
               month={month}
               sessionId={session?.id ?? null}

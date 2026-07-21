@@ -1,14 +1,17 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { saveAvailability, type AvailabilityCell } from "@/lib/actions";
 import { ROLE_LABELS, type Preference, type Role } from "@/lib/types";
 import type { MonthStr } from "@/lib/dates";
 import { MonthCalendar } from "@/components/MonthCalendar";
+import { HelpTip } from "@/components/HelpTip";
 
 interface ShiftView {
   key: string;
   label: string;
+  /** Compact form for the chip; the full label stays in the hover title. */
+  short?: string;
   time: string;
 }
 interface DayView {
@@ -24,17 +27,16 @@ interface DayView {
 
 type Brush = Preference | "off";
 
-const BRUSHES: { id: Brush; label: string; hint: string; swatch: string }[] = [
-  { id: "want", label: "Want", hint: "First choice", swatch: "bg-green-500" },
-  { id: "flexible", label: "Flexible", hint: "Could do, lower priority", swatch: "bg-amber-500" },
-  { id: "off", label: "Unavailable", hint: "Mark as unavailable", swatch: "bg-red-500" },
+const BRUSHES: { id: Brush; label: string; swatch: string }[] = [
+  { id: "want", label: "Want", swatch: "bg-green-500" },
+  { id: "flexible", label: "Flexible", swatch: "bg-amber-500" },
+  { id: "off", label: "Can't", swatch: "bg-red-500" },
 ];
 
-function cellClasses(state: Preference | undefined, selectable: boolean): string {
-  if (!selectable) return "bg-slate-50 border-slate-100 text-slate-300";
-  if (state === "want") return "bg-green-100 border-green-500 text-green-800";
-  if (state === "flexible") return "bg-amber-100 border-amber-500 text-amber-800";
-  return "bg-red-50 border-red-300 text-red-600 hover:border-red-400";
+function cellClasses(state: Preference | undefined): string {
+  if (state === "want") return "border-l-green-500 bg-green-50 text-green-900";
+  if (state === "flexible") return "border-l-amber-500 bg-amber-50 text-amber-900";
+  return "border-l-slate-200 bg-white text-slate-400 hover:border-l-slate-300";
 }
 
 export function AvailabilityGrid({
@@ -43,6 +45,7 @@ export function AvailabilityGrid({
   days,
   initialCells,
   initialMax,
+  importPanel,
 }: {
   month: MonthStr;
   /** Which role's grid this is — saved separately from the other role's. */
@@ -50,6 +53,8 @@ export function AvailabilityGrid({
   days: DayView[];
   initialCells: Record<string, Preference>;
   initialMax: number;
+  /** Optional Excel-upload control, shown beside the save button. */
+  importPanel?: ReactNode;
 }) {
   const [cells, setCells] = useState<Record<string, Preference | undefined>>(initialCells);
   const [brush, setBrush] = useState<Brush>("want");
@@ -154,91 +159,89 @@ export function AvailabilityGrid({
           if (painting.current && e.pointerType === "mouse") apply(key, strokeMode.current);
         }}
         style={{ touchAction: "manipulation" }}
-        className={`min-h-[2.75rem] w-full rounded-md border px-2 py-1 text-left transition-colors ${cellClasses(
-          state,
-          true,
-        )}`}
+        title={`${shift.label} · ${shift.time}`}
+        className={`min-h-[2.5rem] w-full rounded-r-md border-l-[3px] px-1.5 py-1
+          text-left transition ${cellClasses(state)}`}
       >
-        <div className="text-xs font-semibold leading-tight">{shift.label}</div>
-        <div className="text-[11px] opacity-80 leading-tight">{shift.time}</div>
+        <div className="chip-label">{shift.short ?? shift.label}</div>
+        <div className="tabular text-[10px] leading-tight opacity-70">{shift.time}</div>
       </button>
     );
   }
 
   return (
-    <div className="space-y-4">
-      {/* Toolbar */}
-      <div className="card p-4 sticky top-2 z-10">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-sm font-medium text-slate-700 mr-1">Brush:</span>
-            {BRUSHES.map((b) => (
-              <button
-                key={b.id}
-                type="button"
-                onClick={() => setBrush(b.id)}
-                className={`flex items-center gap-2 rounded-lg border px-3 py-1.5 text-sm ${
-                  brush === b.id
-                    ? "border-teal-500 ring-2 ring-teal-100 bg-teal-50"
-                    : "border-slate-200 hover:bg-slate-50"
-                }`}
-                title={b.hint}
-              >
-                <span className={`h-3 w-3 rounded-full ${b.swatch}`} />
-                {b.label}
-              </button>
-            ))}
-          </div>
-          <button type="button" onClick={clearAll} className="text-sm text-slate-500 hover:text-red-600">
-            Clear all
+    <div className="space-y-3">
+      {/* Everything you need while painting, on one sticky line. */}
+      <div className="card sticky top-2 z-10 flex flex-wrap items-center gap-x-4 gap-y-3 p-3">
+        <div className="flex items-center gap-1.5">
+          {BRUSHES.map((b) => (
+            <button
+              key={b.id}
+              type="button"
+              onClick={() => setBrush(b.id)}
+              aria-pressed={brush === b.id}
+              className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-sm transition ${
+                brush === b.id
+                  ? "border-slate-900 bg-slate-900 text-white"
+                  : "border-slate-200 text-slate-600 hover:bg-slate-50"
+              }`}
+            >
+              <span className={`h-2.5 w-2.5 rounded-full ${b.swatch}`} />
+              {b.label}
+            </button>
+          ))}
+          <HelpTip label="How to mark shifts">
+            Pick a colour, then click a shift — or drag across several. Click again
+            with the same colour to clear it. Anything left blank counts as
+            can&apos;t work.
+          </HelpTip>
+        </div>
+
+        <span className="flex items-center gap-1.5 text-sm text-slate-600">
+          <label htmlFor="maxShifts" className="flex items-center gap-2">
+            Max
+            <input
+              id="maxShifts"
+              type="number"
+              min={0}
+              value={maxShifts}
+              onChange={(e) => {
+                setMaxShifts(Math.max(0, Number(e.target.value) || 0));
+                setDirty(true);
+                setSavedMsg(null);
+              }}
+              className="input tabular w-16 px-2 py-1"
+            />
+          </label>
+          <HelpTip label="What max shifts means">
+            The most {ROLE_LABELS[role].toLowerCase()} shifts you want this month.
+            The scheduler won&apos;t go over it. Leave at 0 for no limit.
+          </HelpTip>
+        </span>
+
+        <div className="tabular flex items-center gap-1.5">
+          <span className="badge bg-green-100 text-green-800">{counts.want}</span>
+          <span className="badge bg-amber-100 text-amber-800">{counts.flexible}</span>
+        </div>
+
+        <div className="ml-auto flex items-center gap-2">
+          {importPanel}
+          <button type="button" onClick={clearAll} className="btn-ghost px-2.5 py-1.5">
+            Clear
+          </button>
+          <button
+            type="button"
+            onClick={handleSave}
+            disabled={saving}
+            className="btn-primary py-1.5"
+          >
+            {saving ? "Saving…" : dirty ? "Save" : "Saved"}
           </button>
         </div>
-        <p className="mt-2 text-xs text-slate-500">
-          Marking <strong>{ROLE_LABELS[role].toLowerCase()}</strong> shifts. Pick a
-          brush, then click (or click-and-drag on desktop) across the shift boxes. Click a box again with the same brush to unselect it.
-          Unmarked boxes are red — you&apos;re unavailable. On a phone, tap each box.
-        </p>
+        {savedMsg && <p className="w-full text-right text-xs text-teal-700">{savedMsg}</p>}
       </div>
 
-      {/* Max shifts + save */}
-      <div className="card p-4 flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <label htmlFor="maxShifts" className="label">
-            Max shifts I want this month
-          </label>
-          <input
-            id="maxShifts"
-            type="number"
-            min={0}
-            value={maxShifts}
-            onChange={(e) => {
-              setMaxShifts(Math.max(0, Number(e.target.value) || 0));
-              setDirty(true);
-              setSavedMsg(null);
-            }}
-            className="input w-32"
-          />
-          <p className="mt-1 text-xs text-slate-500">
-            The scheduler won&apos;t assign you more than this. Use 0 for no
-            preference.
-          </p>
-        </div>
-        <div className="flex items-center gap-4">
-          <div className="text-sm text-slate-600">
-            <span className="badge bg-green-100 text-green-800 mr-1">{counts.want} want</span>
-            <span className="badge bg-amber-100 text-amber-800">{counts.flexible} flexible</span>
-          </div>
-          <div className="text-right">
-            <button type="button" onClick={handleSave} disabled={saving} className="btn-primary">
-              {saving ? "Saving…" : dirty ? "Save changes" : "Saved"}
-            </button>
-            {savedMsg && <p className="mt-1 text-xs text-teal-700">{savedMsg}</p>}
-          </div>
-        </div>
-      </div>
-
-      {/* Month calendar */}
-      <div className="card p-2 sm:p-4">
+      <div className="card p-2 sm:p-3">
         <MonthCalendar
           days={days}
           renderCell={(day) => day.shifts.map((shift) => shiftBox(day, shift))}
@@ -247,9 +250,8 @@ export function AvailabilityGrid({
 
       <div className="text-right">
         <button type="button" onClick={handleSave} disabled={saving} className="btn-primary">
-          {saving ? "Saving…" : "Save changes"}
+          {saving ? "Saving…" : dirty ? "Save changes" : "Saved"}
         </button>
-        {savedMsg && <p className="mt-1 text-xs text-teal-700">{savedMsg}</p>}
       </div>
     </div>
   );

@@ -9,9 +9,10 @@ import {
   monthLabel,
   type MonthStr,
 } from "@/lib/dates";
-import { shiftByKey } from "@/lib/shifts";
+import { chipLabel, shiftByKey } from "@/lib/shifts";
 import { mergedHolidays } from "@/lib/holidays";
 import { MonthNav } from "@/components/MonthNav";
+import { PageHeader } from "@/components/PageHeader";
 import { ScheduleControls } from "@/components/ScheduleControls";
 import { ScheduleEditor, type EditorRow } from "@/components/ScheduleEditor";
 import { publishSchedule, unpublishSchedule } from "@/lib/actions";
@@ -58,7 +59,7 @@ export default async function AdminSchedulePage({
         isHoliday: holidaySet.has(a.date),
         holidayName: holidayNames.get(a.date) ?? null,
         shiftKey: a.shiftKey,
-        shiftLabel: shift?.label ?? a.shiftKey,
+        shiftLabel: chipLabel(shift) || a.shiftKey,
         shiftTime: shift?.time ?? "",
         primaryId: a.primaryId,
         backupId: a.backupId,
@@ -79,31 +80,30 @@ export default async function AdminSchedulePage({
 
   return (
     <div className="max-w-5xl mx-auto px-4 py-8">
-      <div className="flex flex-wrap items-center justify-between gap-4 mb-4">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900">Build schedule</h1>
-          <p className="text-sm text-slate-600 mt-1">{monthLabel(month)}</p>
-        </div>
-        <div className="flex items-center gap-3">
+      <PageHeader
+        eyebrow={`Coordinator · ${monthLabel(month)}`}
+        title="Build schedule"
+        status={
           <span
             className={`badge ${published ? "bg-teal-100 text-teal-800" : "bg-slate-100 text-slate-600"}`}
           >
             {published ? "Published" : "Draft"}
           </span>
-          <MonthNav month={month} basePath="/admin/schedule" />
-        </div>
-      </div>
+        }
+      >
+        <MonthNav month={month} basePath="/admin/schedule" />
+      </PageHeader>
 
-      <div className="flex flex-wrap gap-3 mb-4 text-sm">
-        <Link href="/admin/availability" className="text-teal-700 underline">
-          View availability →
+      <div className="mb-4 flex flex-wrap gap-3 text-sm">
+        <Link href="/admin/availability" className="text-teal-700 hover:underline">
+          Availability →
         </Link>
-        <Link href="/admin/holidays" className="text-teal-700 underline">
-          Manage holidays →
+        <Link href="/admin/holidays" className="text-teal-700 hover:underline">
+          Holidays →
         </Link>
         {hasDraft && (
-          <a href={`/schedule/export?month=${month}`} className="text-teal-700 underline">
-            Export CSV →
+          <a href={`/schedule/export?month=${month}`} className="text-teal-700 hover:underline">
+            CSV →
           </a>
         )}
       </div>
@@ -116,10 +116,10 @@ export default async function AdminSchedulePage({
             <div className="text-sm text-slate-700">
               {unfilled > 0 ? (
                 <span className="text-red-600 font-medium">
-                  {unfilled} shift{unfilled === 1 ? "" : "s"} still need someone.
+                  {unfilled} shift{unfilled === 1 ? "" : "s"} unfilled
                 </span>
               ) : (
-                <span className="text-teal-700 font-medium">Every shift has someone on it.</span>
+                <span className="font-medium text-teal-700">Fully covered</span>
               )}
             </div>
             {published ? (
@@ -139,10 +139,8 @@ export default async function AdminSchedulePage({
         {hasDraft ? (
           <ScheduleEditor rows={rows} people={people} maxByPerson={maxByPerson} />
         ) : (
-          <div className="card p-8 text-center text-slate-500">
-            No draft yet for {monthLabel(month)}. Click{" "}
-            <strong>Generate draft</strong> above to build one from everyone&apos;s
-            availability.
+          <div className="card px-6 py-12 text-center text-sm text-slate-500">
+            No draft for {monthLabel(month)} yet.
           </div>
         )}
       </div>

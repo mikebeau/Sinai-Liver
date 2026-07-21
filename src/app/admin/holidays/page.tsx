@@ -1,10 +1,12 @@
 import { redirect } from "next/navigation";
 import { isAdmin } from "@/lib/auth";
 import { getRepo } from "@/lib/db";
-import { currentMonth, type MonthStr } from "@/lib/dates";
+import { currentMonth, monthLabel, type MonthStr } from "@/lib/dates";
 import { buildMonthView } from "@/lib/monthview";
 import { federalHolidaysForMonth } from "@/lib/holidays";
 import { MonthNav } from "@/components/MonthNav";
+import { PageHeader } from "@/components/PageHeader";
+import { HelpTip } from "@/components/HelpTip";
 import { toggleHoliday } from "@/lib/actions";
 
 export default async function HolidaysPage({
@@ -23,15 +25,22 @@ export default async function HolidaysPage({
 
   return (
     <div className="max-w-3xl mx-auto px-4 py-8">
-      <div className="flex flex-wrap items-center justify-between gap-4 mb-2">
-        <h1 className="text-2xl font-bold text-slate-900">Holidays</h1>
+      <PageHeader
+        eyebrow={`Coordinator · ${monthLabel(month)}`}
+        title={
+          <span className="flex items-center gap-1">
+            Holidays
+            <HelpTip label="What marking a holiday does">
+              A holiday runs the weekend shape — two 12-hour shifts instead of three
+              8-hour ones — and the next morning&apos;s overnight slot disappears,
+              because the night shift covers it. Weekends already work this way. US
+              federal holidays are automatic.
+            </HelpTip>
+          </span>
+        }
+      >
         <MonthNav month={month} basePath="/admin/holidays" />
-      </div>
-      <p className="text-sm text-slate-600 mb-6">
-        Marking a date as a holiday switches it to the weekend schedule (two
-        12-hour shifts). Weekends already use that schedule. US federal holidays
-        are marked automatically and can&apos;t be removed here.
-      </p>
+      </PageHeader>
 
       <div className="card divide-y divide-slate-100">
         {days.map((day) => {
@@ -40,7 +49,7 @@ export default async function HolidaysPage({
           return (
             <div key={day.date} className="flex items-center justify-between px-4 py-2.5">
               <div className="flex items-center gap-3">
-                <span className="text-sm font-medium text-slate-800 w-24">
+                <span className="tabular w-24 text-sm font-medium text-slate-800">
                   {day.weekday} {day.dayNum}
                 </span>
                 {day.isWeekend && (
@@ -53,7 +62,7 @@ export default async function HolidaysPage({
                 )}
               </div>
               {federalName ? (
-                <span className="text-xs text-slate-400">Federal holiday · automatic</span>
+                <span className="text-xs text-slate-400">Automatic</span>
               ) : (
                 <form action={toggleHoliday}>
                   <input type="hidden" name="date" value={day.date} />
@@ -63,7 +72,7 @@ export default async function HolidaysPage({
                       isStored ? "btn-danger py-1 px-3 text-xs" : "btn-ghost py-1 px-3 text-xs"
                     }
                   >
-                    {isStored ? "Remove holiday" : "Mark holiday"}
+                    {isStored ? "Remove" : "Mark holiday"}
                   </button>
                 </form>
               )}

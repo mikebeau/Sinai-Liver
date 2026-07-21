@@ -194,7 +194,16 @@ client components for interactivity.
   identical. It has no `"use client"`, so it renders on whichever side its
   parent does and accepts a `renderCell(day)` function from both server and
   client parents. It builds the week grid, weekday headers, day-number + holiday
-  header, and scrolls horizontally on narrow screens.
+  header, and scrolls horizontally on narrow screens. Every cell carries
+  `data-day`, which is how the today highlight finds its target.
+- **`TodayMarker.tsx`** (client) — adds the `is-today` class after hydration.
+  It runs in the browser deliberately: the pages are server-rendered, and a
+  server in UTC would highlight the wrong day for someone working an evening
+  shift. Doing it client-side also avoids a hydration mismatch.
+- **`HelpTip.tsx`** (client) — the superscript `?`. Explanations live in these
+  rather than in body copy, which is what keeps the pages short. It calls
+  `preventDefault()` on click because the tips often sit beside a checkbox or a
+  file input, and a fall-through click would toggle the control.
 - **`AvailabilityGrid.tsx`** (client) — the paintable availability calendar. Owns
   the brush state and pointer-based paint/erase logic; renders shift boxes into
   `MonthCalendar` cells.
@@ -227,9 +236,24 @@ Routes:
 
 ## Styling
 
-Tailwind CSS 4. Shared classes like `card`, `btn-primary`, `badge`, `input`,
-`no-print`, `no-select` are defined in `src/app/globals.css`. Prefer those over
-one-off styles for consistency.
+Tailwind CSS 4, with the design tokens and shared classes in
+`src/app/globals.css`. Prefer those over one-off styles.
+
+Two rules hold the look together:
+
+- **Colour always means something.** Cool neutrals carry the layout; anything
+  coloured is encoding role (`--monitor` blue, `--perfusion` violet), preference
+  (`--want` green, `--flexible` amber), or status (`--danger`, `--today`).
+  Nothing is coloured for decoration, which is why a dense calendar stays
+  readable.
+- **The interface stays quiet.** Pages get an eyebrow, a title, and controls —
+  explanation belongs in a `<HelpTip>`, not a paragraph. If you're about to add
+  a sentence of body copy, it probably wants to be a tip instead.
+
+Shift chips use a coloured left rail (`.chip`, `.chip-monitor`,
+`.chip-perfusion`, `.chip-open`) rather than a full border, so a calendar cell
+reads as a stack of shifts instead of boxes nested inside boxes. Numbers that
+get read in columns — dates, counts, times — take `.tabular`.
 
 ## Demo mode vs production
 
